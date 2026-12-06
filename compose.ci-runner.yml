@@ -43,7 +43,7 @@ services:
     volumes:
       - runtime-runner-state:/runner
     networks:
-      - runtime
+      - runtime-api
 
   runtime-docker:
     image: docker:29.8.1-dind-rootless
@@ -60,7 +60,7 @@ services:
       timeout: 3s
       retries: 30
     networks:
-      - runtime
+      - runtime-api
 
   deployment-runner:
     build:
@@ -90,4 +90,8 @@ volumes:
   deployment-runner-state:
 
 networks:
-  runtime:
+  runtime-api:
+    ipam:
+      config:
+        # Stay outside the nested Docker daemon's default bridge pools.
+        - subnet: 10.247.96.0/28
