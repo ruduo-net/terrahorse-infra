@@ -82,29 +82,24 @@ downloads, and matching Playwright browsers between PRs.
 
 ## Runtime Docker network collisions
 
-The rootless daemon disables RootlessKit's source-IP transparency. The outer
-runner and inner Docker containers can receive the same private IP address.
-Preserving the runner's source IP can then lose an API response: a container is
-running and healthy, but Compose hangs on its start request and eventually
-returns `EOF`. See [RootlessKit #662](https://github.com/rootless-containers/rootlesskit/issues/662).
-Forwarded connections use the forwarder's address instead; the runner does not
-require the original client IP.
+The runtime runner and its daemon use the private Compose subnet
+`10.247.96.0/28`, outside the nested daemon's default bridge pools. If an inner
+container receives the runner's IP address, the container can start while
+Compose waits for a lost API response and eventually returns `EOF`. See
+[RootlessKit #662](https://github.com/rootless-containers/rootlesskit/issues/662).
 
-To apply this setting to an existing installation, wait for the runtime job to
-finish or cancel it in GitHub, then stop the runtime runner before recreating
-only its Docker daemon:
+On an existing installation, wait for the runtime job to finish or cancel it
+before recreating the two runtime services on the new network:
 
 ```sh
 docker compose -p terrahorse-pr-runner -f compose.ci-runner.yml stop runtime-runner
-docker compose -p terrahorse-pr-runner -f compose.ci-runner.yml up -d --no-deps --force-recreate --wait runtime-docker
-docker compose -p terrahorse-pr-runner -f compose.ci-runner.yml start runtime-runner
+docker compose -p terrahorse-pr-runner -f compose.ci-runner.yml up -d --force-recreate --wait runtime-docker runtime-runner
 ```
 
-This interrupts any remaining inner containers. Keep the existing daemon volume;
-do not use `down -v` or `--renew-anon-volumes`. A normal `restart` or the startup
-script's `--no-recreate` does not apply changed environment settings. To roll
-back, remove `DOCKERD_ROOTLESS_ROOTLESSKIT_FLAGS` and repeat the same maintenance
-sequence. Application and deployment runners can remain running.
+This interrupts any remaining inner containers. Compose reuses the runner and
+daemon volumes. A normal `restart` and the startup script's `--no-recreate`
+leave the old network in place. To roll back, use the previous Compose file and
+repeat the same maintenance sequence.
 
 ## First start
 
