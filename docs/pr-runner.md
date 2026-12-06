@@ -80,27 +80,6 @@ Docker Desktop and the Mac are running; GitHub queues matching checks while
 they are offline. The Application volume retains the Node toolchain, npm
 downloads, and matching Playwright browsers between PRs.
 
-## Runtime Docker network collisions
-
-The runtime runner and its daemon use the private Compose subnet
-`10.247.96.0/28`, outside the nested daemon's default bridge pools. If an inner
-container receives the runner's IP address, the container can start while
-Compose waits for a lost API response and eventually returns `EOF`. See
-[RootlessKit #662](https://github.com/rootless-containers/rootlesskit/issues/662).
-
-On an existing installation, wait for the runtime job to finish or cancel it
-before recreating the two runtime services on the new network:
-
-```sh
-docker compose -p terrahorse-pr-runner -f compose.ci-runner.yml stop runtime-runner
-docker compose -p terrahorse-pr-runner -f compose.ci-runner.yml up -d --force-recreate --wait runtime-docker runtime-runner
-```
-
-This interrupts any remaining inner containers. Compose reuses the runner and
-daemon volumes. A normal `restart` and the startup script's `--no-recreate`
-leave the old network in place. To roll back, use the previous Compose file and
-repeat the same maintenance sequence.
-
 ## First start
 
 Set Docker Desktop to 16 CPUs and at least 32 GiB of memory. Authenticate `gh`
