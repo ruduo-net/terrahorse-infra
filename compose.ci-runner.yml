@@ -54,6 +54,8 @@ services:
     pids_limit: 2048
     environment:
       DOCKER_TLS_CERTDIR: ''
+      # Inner bridge addresses can overlap the runner's outer IP.
+      DOCKERD_ROOTLESS_ROOTLESSKIT_FLAGS: --source-ip-transparent=false
     healthcheck:
       test: ['CMD', 'docker', '-H', 'tcp://127.0.0.1:2375', 'info']
       interval: 3s
