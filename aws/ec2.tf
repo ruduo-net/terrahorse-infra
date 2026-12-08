@@ -77,6 +77,17 @@ resource "aws_ebs_volume" "data" {
 }
 
 locals {
+  ec2_reconcilers = {
+    # Product Editor lifecycle code stays out of the production reconciler.
+    for environment, config in local.ec2_environments : environment => templatefile(
+      environment == "dev" ? "${path.module}/cloud_init/terrahorse-reconcile-product-editor.sh.tftpl" : "${path.module}/cloud_init/terrahorse-reconcile.sh.tftpl",
+      {
+        environment           = environment
+        dashboard_admin_email = config.dashboard_admin_email
+      }
+    )
+  }
+
   ec2_cloud_init = {
     for environment, config in local.ec2_environments : environment => "#cloud-config\n${yamlencode({
       write_files = concat([
@@ -98,11 +109,7 @@ locals {
           path        = "/usr/local/sbin/terrahorse-reconcile"
           owner       = "root:root"
           permissions = "0755"
-          # Product Editor lifecycle code stays out of production launch-template user data.
-          content = environment == "dev" ? local.dev_storefront_reconciler : templatefile("${path.module}/cloud_init/terrahorse-reconcile.sh.tftpl", {
-            environment           = environment
-            dashboard_admin_email = config.dashboard_admin_email
-          })
+          content     = local.ec2_reconcilers[environment]
         },
         {
           path        = "/etc/systemd/system/terrahorse.service"
@@ -118,7 +125,7 @@ locals {
           permissions = "0644"
           content     = file("${path.module}/cloud_init/terrahorse-reconciler.service")
         }
-        ], environment == "dev" ? [
+        ], local.storefront_log_files[environment], environment == "dev" ? [
         {
           path        = "/usr/local/sbin/terrahorse-reconcile-shipment-dev"
           owner       = "root:root"
@@ -137,7 +144,7 @@ locals {
           permissions = "0644"
           content     = file("${path.module}/cloud_init/terrahorse-shipment-operator.timer")
         }
-      ] : [], environment == "dev" ? local.dev_storefront_log_files : [])
+      ] : [])
       runcmd = concat([
         ["/usr/local/sbin/terrahorse-bootstrap"]
       ], environment == "dev" ? [["systemctl", "enable", "--now", "terrahorse-shipment-operator.timer"]] : [])
@@ -199,6 +206,7 @@ resource "aws_launch_template" "ec2" {
       length([
         aws_iam_role_policy_attachment.ec2-ssm[each.key].id,
         aws_iam_role_policy_attachment.ec2-ecr-read-only[each.key].id,
+        aws_iam_role_policy.storefront-logs[each.key].id,
       ]) > 0 ? {} : {}
     )
   }

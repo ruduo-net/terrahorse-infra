@@ -63,6 +63,12 @@ ensure_internal_tls() {
   mv -f "$${temporary_certificate}" "$${certificate_path}"
 }
 
+compose_main() {
+  local env_file="$1" compose_file="$2"
+  shift 2
+  docker compose --env-file "$${env_file}" -f "$${compose_file}" -f /etc/terrahorse/compose.storefront-logs.yml "$@"
+}
+
 reconcile_once() {
   local release_image release_id deployment_id deployment_key candidate compose_file storefront_image app_version
   release_image="$(aws ssm get-parameter --name "$${desired_parameter}" --query Parameter.Value --output text 2>/dev/null || true)"
@@ -120,7 +126,7 @@ reconcile_once() {
   ensure_internal_tls
 
   ensure_ecr_login
-  docker compose --env-file "$${env_file}" -f "$${candidate}.tmp/compose.ec2.yml" config >/dev/null
+  compose_main "$${env_file}" "$${candidate}.tmp/compose.ec2.yml" config >/dev/null
   docker compose --env-file "$${env_file}" -f "$${candidate}.tmp/compose.ec2.yml" pull >/dev/null
   docker compose --env-file "$${env_file}" -f "$${candidate}.tmp/compose.ec2.yml" up -d db cache >/dev/null
   database_ready=false
@@ -166,11 +172,11 @@ reconcile_once() {
   install -D -m 0644 "$${candidate}/docker/media/nginx.conf" "$${app_dir}/docker/media/nginx.conf"
   # Compose recreates only changed services; restarting the systemd unit would
   # run its `down` hook and unnecessarily disconnect the Cloudflare tunnel.
-  docker compose --env-file "$${app_dir}/.env" -f "$${app_dir}/compose.ec2.yml" up -d --remove-orphans >/dev/null
-  proxy_ready=true
-  if ! docker compose --env-file "$${app_dir}/.env" -f "$${app_dir}/compose.ec2.yml" exec -T media nginx -t >/dev/null || \
-    ! docker compose --env-file "$${app_dir}/.env" -f "$${app_dir}/compose.ec2.yml" exec -T media nginx -s reload >/dev/null; then
-    proxy_ready=false
+  proxy_ready=false
+  if compose_main "$${app_dir}/.env" "$${app_dir}/compose.ec2.yml" up -d --remove-orphans >/dev/null && \
+    docker compose --env-file "$${app_dir}/.env" -f "$${app_dir}/compose.ec2.yml" exec -T media nginx -t >/dev/null && \
+    docker compose --env-file "$${app_dir}/.env" -f "$${app_dir}/compose.ec2.yml" exec -T media nginx -s reload >/dev/null; then
+    proxy_ready=true
   fi
   if [ "$${proxy_ready}" = true ]; then
     systemctl start terrahorse.service
@@ -193,7 +199,7 @@ reconcile_once() {
     if [ -d "$${rollback_dir}" ]; then
       rm -rf "$${app_dir}"
       mv "$${rollback_dir}" "$${app_dir}"
-      docker compose --env-file "$${app_dir}/.env" -f "$${app_dir}/compose.ec2.yml" up -d --remove-orphans >/dev/null || true
+      compose_main "$${app_dir}/.env" "$${app_dir}/compose.ec2.yml" up -d --remove-orphans >/dev/null || true
       docker compose --env-file "$${app_dir}/.env" -f "$${app_dir}/compose.ec2.yml" exec -T media nginx -t >/dev/null || true
       docker compose --env-file "$${app_dir}/.env" -f "$${app_dir}/compose.ec2.yml" exec -T media nginx -s reload >/dev/null || true
     else
