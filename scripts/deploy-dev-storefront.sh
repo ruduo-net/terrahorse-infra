@@ -5,6 +5,7 @@ region=eu-north-1
 controller=ghcr.io/basecamp/kamal@sha256:933f25ffbf0af5c8da06cc0869ba744663aada96ec4deec214faf55c70f7d293
 config_dir=/etc/terrahorse/kamal
 work_dir=/var/lib/terrahorse-kamal
+env_file=/run/terrahorse-dev-storefront/web.env
 version=${1:?expected a release version}
 fail() { printf 'Dev storefront deployment: %s\n' "$1" >&2; exit 1; }
 
@@ -23,6 +24,7 @@ docker run --rm --network none \
   --mount type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock \
   --mount "type=bind,src=$config_dir,dst=$config_dir,readonly" \
   --mount "type=bind,src=$work_dir,dst=$work_dir" \
+  --mount "type=bind,src=$env_file,dst=$env_file,readonly" \
   --workdir "$work_dir" \
   -e "RUBYOPT=-r$config_dir/local.rb" -e "STOREFRONT_RELEASE=$version" -e KAMAL_REGISTRY_PASSWORD \
   "$controller" deploy -c "$config_dir/dev-storefront.yml" --skip-push --version "$tag"
