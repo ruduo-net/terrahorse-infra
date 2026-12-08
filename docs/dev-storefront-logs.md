@@ -2,8 +2,9 @@
 
 The hosted dev storefront sends its existing stdout and stderr logs to
 [`/terrahorse/dev/storefront`](https://eu-north-1.console.aws.amazon.com/cloudwatch/home?region=eu-north-1#logsV2:log-groups/log-group/$252Fterrahorse$252Fdev$252Fstorefront)
-in CloudWatch Logs. CloudWatch keeps logs for 14 days. Each storefront container
-gets its own stream, and removing the container leaves its stream available.
+in CloudWatch Logs. CloudWatch keeps logs for two years (731 days). Each
+storefront container gets its own stream, and removing the container leaves
+its stream available.
 Keep log-reading access restricted to operators.
 
 The dev host uses Docker's `awslogs` driver with a bounded non-blocking buffer.
