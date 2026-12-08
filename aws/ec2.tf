@@ -77,10 +77,18 @@ resource "aws_ebs_volume" "data" {
 }
 
 locals {
-  prod_reconciler = templatefile("${path.module}/cloud_init/terrahorse-reconcile.sh.tftpl", {
-    environment           = "prod"
-    dashboard_admin_email = local.ec2_environments.prod.dashboard_admin_email
-  })
+  storefront_compose_service = {
+    kamal   = "terrahorse-backend.service"
+    compose = "terrahorse.service"
+  }
+
+  ec2_reconcilers = {
+    for environment, config in local.ec2_environments : environment => templatefile("${path.module}/cloud_init/${config.reconciler_template}", {
+      environment           = environment
+      dashboard_admin_email = config.dashboard_admin_email
+      runtime_environment   = config.storefront_runtime_environment
+    })
+  }
 
   ec2_cloud_init = {
     for environment, config in local.ec2_environments : environment => "#cloud-config\n${yamlencode({
@@ -97,24 +105,22 @@ locals {
           permissions = "0755"
           content = templatefile("${path.module}/cloud_init/bootstrap.sh.tftpl", {
             data_volume_id         = aws_ebs_volume.data[environment].id
-            initialize_data_volume = environment != "dev"
-            compose_service        = environment == "dev" ? "terrahorse-backend.service" : "terrahorse.service"
+            initialize_data_volume = config.initialize_data_volume
+            compose_service        = local.storefront_compose_service[config.storefront_deployer]
           })
         },
         {
           path        = "/usr/local/sbin/terrahorse-reconcile"
           owner       = "root:root"
           permissions = "0755"
-          content = environment == "dev" ? templatefile("${path.module}/cloud_init/terrahorse-reconcile-product-editor.sh.tftpl", {
-            dashboard_admin_email = config.dashboard_admin_email
-          }) : local.prod_reconciler
+          content     = local.ec2_reconcilers[environment]
         },
         {
-          path        = environment == "dev" ? "/etc/systemd/system/terrahorse-backend.service" : "/etc/systemd/system/terrahorse.service"
+          path        = "/etc/systemd/system/${local.storefront_compose_service[config.storefront_deployer]}"
           owner       = "root:root"
           permissions = "0644"
           content = templatefile(
-            environment == "dev" ? "${path.module}/cloud_init/terrahorse-backend.service.tftpl" : "${path.module}/cloud_init/terrahorse.service.tftpl",
+            "${path.module}/cloud_init/${local.storefront_compose_service[config.storefront_deployer]}.tftpl",
             { compose_file = config.compose_file }
           )
         },
@@ -124,7 +130,7 @@ locals {
           permissions = "0644"
           content     = file("${path.module}/cloud_init/terrahorse-reconciler.service")
         }
-        ], environment == "dev" ? [
+        ], config.storefront_deployer == "kamal" ? [
         for entry in [
           {
             path   = "/etc/terrahorse/compose.${environment}-backend.yml"
@@ -159,7 +165,7 @@ locals {
           permissions = try(entry.permissions, "0644")
           content     = file("${path.module}/${entry.source}")
         }
-        ] : local.storefront_log_files[environment], environment == "dev" ? [
+        ] : local.storefront_log_files[environment], config.enable_shipment_operator ? [
         {
           path        = "/usr/local/sbin/terrahorse-reconcile-shipment-dev"
           owner       = "root:root"
@@ -179,11 +185,11 @@ locals {
           content     = file("${path.module}/cloud_init/terrahorse-shipment-operator.timer")
         }
       ] : [])
-      runcmd = concat(environment == "dev" ? [
+      runcmd = concat(config.mask_sshd ? [
         ["systemctl", "mask", "--now", "sshd.service"],
         ] : [], [
         ["/usr/local/sbin/terrahorse-bootstrap"]
-      ], environment == "dev" ? [["systemctl", "enable", "--now", "terrahorse-shipment-operator.timer"]] : [])
+      ], config.enable_shipment_operator ? [["systemctl", "enable", "--now", "terrahorse-shipment-operator.timer"]] : [])
       swap = {
         filename = "/swapfile"
         size     = 1073741824
@@ -203,7 +209,7 @@ resource "aws_launch_template" "ec2" {
   }
 
   dynamic "metadata_options" {
-    for_each = each.key == "dev" ? [true] : []
+    for_each = each.value.require_imdsv2 ? [true] : []
 
     content {
       http_endpoint               = "enabled"
@@ -261,12 +267,12 @@ resource "aws_autoscaling_group" "ec2" {
 
   launch_template {
     id = aws_launch_template.ec2[each.key].id
-    # Dev bootstrap updates configure future hosts without replacing the current one.
-    version = each.key == "dev" ? "$Latest" : tostring(aws_launch_template.ec2[each.key].latest_version)
+    # With refresh disabled, future instances still use the latest launch template.
+    version = each.value.refresh_on_launch_template_change ? tostring(aws_launch_template.ec2[each.key].latest_version) : "$Latest"
   }
 
   dynamic "instance_refresh" {
-    for_each = each.key == "dev" ? [] : [true]
+    for_each = each.value.refresh_on_launch_template_change ? [true] : []
     content {
       strategy = "Rolling"
 

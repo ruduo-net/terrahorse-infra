@@ -1,6 +1,11 @@
 locals {
+  compose_storefront_environments = {
+    for environment, config in local.ec2_environments : environment => config
+    if config.storefront_deployer == "compose"
+  }
+
   storefront_log_files = {
-    for environment, config in local.ec2_environments : environment => [
+    for environment, config in local.compose_storefront_environments : environment => [
       {
         path        = "/etc/terrahorse/compose.storefront-logs.yml"
         owner       = "root:root"
@@ -62,7 +67,7 @@ resource "aws_iam_role_policy" "storefront-logs" {
 }
 
 resource "aws_ssm_document" "storefront-logs" {
-  for_each = { prod = local.ec2_environments.prod }
+  for_each = local.compose_storefront_environments
 
   name            = "${local.account_name}-${each.key}-storefront-logs"
   document_type   = "Command"
@@ -83,7 +88,7 @@ resource "aws_ssm_document" "storefront-logs" {
           files = concat(local.storefront_log_files[each.key], [{
             path        = "/usr/local/sbin/terrahorse-reconcile"
             permissions = "0755"
-            content     = local.prod_reconciler
+            content     = local.ec2_reconcilers[each.key]
           }])
         })]
       }
@@ -92,7 +97,7 @@ resource "aws_ssm_document" "storefront-logs" {
 }
 
 resource "aws_ssm_association" "storefront-logs" {
-  for_each = { prod = local.ec2_environments.prod }
+  for_each = local.compose_storefront_environments
 
   association_name = "${local.account_name}-${each.key}-storefront-logs"
   name             = aws_ssm_document.storefront-logs[each.key].name

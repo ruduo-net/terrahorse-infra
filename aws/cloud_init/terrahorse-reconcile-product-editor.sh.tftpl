@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-environment=dev
+environment=${environment}
 dashboard_admin_email="${dashboard_admin_email}"
 metadata_token="$(curl -fsS -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 21600' http://169.254.169.254/latest/api/token)"
 instance_id="$(curl -fsS -H "X-aws-ec2-metadata-token: $${metadata_token}" http://169.254.169.254/latest/meta-data/instance-id)"
@@ -13,7 +13,7 @@ app_dir=/opt/terrahorse/app
 release_dir=/opt/terrahorse/releases
 tls_dir=/opt/terrahorse/data/tls
 reconcile_lock=/run/terrahorse-reconcile.lock
-runtime_environment=preview
+runtime_environment=${runtime_environment}
 
 write_status() {
   local state="$1" release="$2" deployment_id="$3" message="$4"
