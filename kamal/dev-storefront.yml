@@ -11,7 +11,7 @@ logging:
 servers:
   web:
     hosts:
-      - 127.0.0.1
+      - localhost
     options:
       memory: 512m
       cpus: 1.0
@@ -27,13 +27,6 @@ registry:
   username: AWS
   password:
     - KAMAL_REGISTRY_PASSWORD
-ssh:
-  user: ec2-user
-  port: "40222"
-  keys_only: true
-  forward_agent: false
-  config:
-    - <%= ENV.fetch("STOREFRONT_SSH_CONFIG").inspect %>
 proxy:
   app_port: 3000
   host: dev.terrahorse.lt

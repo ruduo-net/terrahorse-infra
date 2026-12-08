@@ -90,10 +90,28 @@ locals {
       content     = file("${path.module}/cloud_init/compose.dev-backend.yml")
     },
     {
-      path        = "/etc/terrahorse/kamal-sshd.conf"
+      path        = "/etc/terrahorse/kamal/dev-storefront.yml"
       owner       = "root:root"
       permissions = "0644"
-      content     = file("${path.module}/cloud_init/kamal-sshd.conf")
+      content     = file("${path.module}/../kamal/dev-storefront.yml")
+    },
+    {
+      path        = "/etc/terrahorse/kamal/local.rb"
+      owner       = "root:root"
+      permissions = "0644"
+      content     = file("${path.module}/../kamal/local.rb")
+    },
+    {
+      path        = "/var/lib/terrahorse-kamal/.kamal/secrets"
+      owner       = "root:root"
+      permissions = "0600"
+      content     = file("${path.module}/../.kamal/secrets")
+    },
+    {
+      path        = "/usr/local/sbin/terrahorse-deploy-dev-storefront"
+      owner       = "root:root"
+      permissions = "0755"
+      content     = file("${path.module}/../scripts/deploy-dev-storefront.sh")
     },
     {
       path        = "/usr/local/sbin/terrahorse-render-dev-storefront-env"
