@@ -1,10 +1,11 @@
-service: terrahorse-dev-storefront
-image: terrahorse
+<% require "json"; settings = JSON.parse(File.read(ENV.fetch("STOREFRONT_SETTINGS"))) %>
+service: <%= settings.fetch("service").inspect %>
+image: <%= settings.fetch("repository").inspect %>
 logging:
   driver: awslogs
   options:
-    awslogs-group: /terrahorse/dev/storefront
-    awslogs-region: eu-north-1
+    awslogs-group: <%= settings.fetch("log_group").inspect %>
+    awslogs-region: <%= settings.fetch("region").inspect %>
     awslogs-create-group: "false"
     mode: non-blocking
     max-buffer-size: 4m
@@ -17,19 +18,19 @@ servers:
       cpus: 1.0
       init: true
       network: terrahorse-ec2_default
-      env-file: /run/terrahorse-dev-storefront/web.env
+      env-file: <%= settings.fetch("env_file").inspect %>
       read-only: true
       tmpfs: /tmp:size=16m,mode=1777,nosuid,nodev,noexec
       cap-drop: ALL
       security-opt: no-new-privileges
 registry:
-  server: 462432303731.dkr.ecr.eu-north-1.amazonaws.com
+  server: <%= settings.fetch("registry").inspect %>
   username: AWS
   password:
     - KAMAL_REGISTRY_PASSWORD
 proxy:
   app_port: 3000
-  host: dev.terrahorse.lt
+  host: <%= settings.fetch("host").inspect %>
   forward_headers: true
   healthcheck:
     path: /health
@@ -51,7 +52,7 @@ builder:
 env:
   clear:
     NODE_ENV: production
-    NUXT_PUBLIC_ENVIRONMENT: preview
+    NUXT_PUBLIC_ENVIRONMENT: <%= settings.fetch("runtime_environment").inspect %>
     NODE_USE_SYSTEM_CA: "1"
     NODE_EXTRA_CA_CERTS: /run/terrahorse-tls/api.crt
     APP_VERSION: <%= ENV.fetch("STOREFRONT_RELEASE").inspect %>

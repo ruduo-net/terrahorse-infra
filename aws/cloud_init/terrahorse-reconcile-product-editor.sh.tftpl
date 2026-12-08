@@ -120,7 +120,7 @@ ensure_product_editor_network() {
 compose_main() {
   local env_file="$1" compose_file="$2"
   shift 2
-  docker compose --env-file "$${env_file}" -f "$${compose_file}" -f /etc/terrahorse/compose.dev-backend.yml "$@"
+  docker compose --env-file "$${env_file}" -f "$${compose_file}" -f /etc/terrahorse/compose.backend.yml "$@"
 }
 
 start_and_verify_active_release() {
