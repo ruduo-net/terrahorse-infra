@@ -8,6 +8,24 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 templates = root / "aws" / "cloud_init"
+command_timeout = 30
+
+
+def run(label, command, **kwargs):
+    print(f"  {label}", flush=True)
+    try:
+        return subprocess.run(
+            command, text=True, capture_output=True, check=True,
+            timeout=command_timeout, **kwargs,
+        ).stdout
+    except subprocess.TimeoutExpired as error:
+        raise SystemExit(f"{label} timed out after {command_timeout}s") from error
+    except subprocess.CalledProcessError as error:
+        detail = error.stderr.strip() or error.stdout.strip()
+        message = f"{label} failed with exit code {error.returncode}"
+        if detail:
+            message += f"\n{detail}"
+        raise SystemExit(message) from error
 
 
 def render(directory, name, variables):
@@ -15,20 +33,17 @@ def render(directory, name, variables):
         f"base64encode(templatefile({json.dumps(str(templates / name))}, "
         f"jsondecode({json.dumps(json.dumps(variables))})))\n"
     )
-    result = subprocess.run(
-        ["terraform", "console", "-no-color"],
-        input=expression, text=True, capture_output=True, check=True, cwd=directory,
+    output = run(
+        f"Rendering {name} via Terraform console",
+        ["terraform", "console", "-no-color"], input=expression, cwd=directory,
     )
-    return base64.b64decode(json.loads(result.stdout)).decode()
-
-
-def check_shell(script):
-    subprocess.run(["bash", "-n"], input=script, text=True, check=True)
+    return base64.b64decode(json.loads(output)).decode()
 
 
 with tempfile.TemporaryDirectory() as directory:
     for kamal in (True, False):
-        variant = "new dev EC2" if kamal else "existing Compose"
+        variant = "replacement dev EC2" if kamal else "existing Compose"
+        print(f"Checking {variant} bootstrap", flush=True)
         bootstrap = render(directory, "bootstrap.sh.tftpl", {
             "data_volume_id": "vol-00123456789abcdef",
             "kamal_storefront": kamal,
@@ -42,8 +57,9 @@ with tempfile.TemporaryDirectory() as directory:
             "dashboard_admin_email": "dev@example.test",
             "kamal_storefront": kamal,
         })
-        check_shell(bootstrap)
-        check_shell(reconcile)
+        run("Checking bootstrap Bash syntax", ["bash", "-n"], input=bootstrap)
+        run("Checking reconciler Bash syntax", ["bash", "-n"], input=reconcile)
+        print("  Checking filesystem, service ownership, and readiness guards", flush=True)
         assert ('chown -R ec2-user:ec2-user /opt/terrahorse' in bootstrap) != kamal, variant
         assert ("mkfs.xfs" in bootstrap) != kamal, variant
         assert ("[Install]\nWantedBy=multi-user.target" in service), variant
@@ -62,10 +78,11 @@ with tempfile.TemporaryDirectory() as directory:
 
     compose = Path(directory) / "compose.yml"
     compose.write_text("services:\n  storefront:\n    image: alpine\n  api:\n    image: alpine\n")
-    services = subprocess.check_output(
+    services = run(
+        "Checking the enabled services in the dev Compose configuration",
         ["docker", "compose", "-f", str(compose), "-f",
          str(templates / "compose.dev-backend.yml"), "config", "--services"],
-        cwd=directory, text=True,
+        cwd=directory,
     )
     assert services.splitlines() == ["api"], services
 

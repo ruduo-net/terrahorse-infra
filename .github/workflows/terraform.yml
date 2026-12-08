@@ -29,6 +29,8 @@ jobs:
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: 1.15.8
+          # The bootstrap check sends Terraform console expressions through stdin.
+          terraform_wrapper: false
 
       - name: Check formatting
         run: terraform fmt -check -recursive
@@ -40,4 +42,5 @@ jobs:
         run: terraform validate -no-color
 
       - name: Verify the replacement dev storefront bootstrap
+        timeout-minutes: 3
         run: python3 ../scripts/verify-dev-storefront-bootstrap.py
