@@ -121,13 +121,19 @@ ensure_product_editor_network() {
   done <<< "$${container_ids}"
 }
 
+compose_main() {
+  local env_file="$1" compose_file="$2"
+  shift 2
+  docker compose --env-file "$${env_file}" -f "$${compose_file}" -f /etc/terrahorse/compose.storefront-logs.yml "$@"
+}
+
 start_and_verify_active_release() {
   local editor_expected=false attempt
   if [ "$${environment}" = dev ] && [ -f "$${app_dir}/compose.product-editor.yml" ]; then
     editor_expected=true
     ensure_product_editor_network || return 1
   fi
-  docker compose --env-file "$${app_dir}/.env" -f "$${app_dir}/compose.ec2.yml" up -d --remove-orphans >/dev/null || return 1
+  compose_main "$${app_dir}/.env" "$${app_dir}/compose.ec2.yml" up -d --remove-orphans >/dev/null || return 1
   if [ "$${editor_expected}" = true ]; then
     docker compose --env-file "$${app_dir}/.env" -f "$${app_dir}/compose.product-editor.yml" up -d --remove-orphans >/dev/null || return 1
   fi
@@ -231,7 +237,7 @@ reconcile_once() {
   if [ "$${environment}" = dev ] && [ "$${editor_available}" = true ]; then
     ensure_product_editor_network
   fi
-  docker compose --env-file "$${env_file}" -f "$${candidate}.tmp/compose.ec2.yml" config >/dev/null
+  compose_main "$${env_file}" "$${candidate}.tmp/compose.ec2.yml" config >/dev/null
   docker compose --env-file "$${env_file}" -f "$${candidate}.tmp/compose.ec2.yml" pull >/dev/null
   if [ "$${environment}" = dev ] && [ "$${editor_available}" = true ]; then
     docker compose --env-file "$${env_file}" -f "$${candidate}.tmp/compose.product-editor.yml" config >/dev/null
@@ -293,7 +299,7 @@ reconcile_once() {
   # Compose recreates only changed services; restarting the systemd unit would
   # run its `down` hook and unnecessarily disconnect the Cloudflare tunnel.
   if [ "$${candidate_started}" = true ]; then
-    if ! docker compose --env-file "$${app_dir}/.env" -f "$${app_dir}/compose.ec2.yml" up -d --remove-orphans >/dev/null; then
+    if ! compose_main "$${app_dir}/.env" "$${app_dir}/compose.ec2.yml" up -d --remove-orphans >/dev/null; then
       candidate_started=false
     fi
   fi

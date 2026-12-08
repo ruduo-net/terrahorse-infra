@@ -99,7 +99,7 @@ locals {
           owner       = "root:root"
           permissions = "0755"
           # Product Editor lifecycle code stays out of production launch-template user data.
-          content = templatefile(environment == "dev" ? "${path.module}/cloud_init/terrahorse-reconcile-product-editor.sh.tftpl" : "${path.module}/cloud_init/terrahorse-reconcile.sh.tftpl", {
+          content = environment == "dev" ? local.dev_storefront_reconciler : templatefile("${path.module}/cloud_init/terrahorse-reconcile.sh.tftpl", {
             environment           = environment
             dashboard_admin_email = config.dashboard_admin_email
           })
@@ -137,7 +137,7 @@ locals {
           permissions = "0644"
           content     = file("${path.module}/cloud_init/terrahorse-shipment-operator.timer")
         }
-      ] : [])
+      ] : [], environment == "dev" ? local.dev_storefront_log_files : [])
       runcmd = concat([
         ["/usr/local/sbin/terrahorse-bootstrap"]
       ], environment == "dev" ? [["systemctl", "enable", "--now", "terrahorse-shipment-operator.timer"]] : [])
