@@ -1,0 +1,63 @@
+service: terrahorse-dev-kamal-pilot
+image: terrahorse-kamal-pilot-dec08
+servers:
+  web:
+    hosts:
+      - host.docker.internal
+    options:
+      memory: 144m
+      cpus: 0.35
+      init: true
+      network: terrahorse-ec2_default
+      read-only: true
+      tmpfs: /tmp:size=16m,mode=1777,nosuid,nodev,noexec
+      cap-drop: ALL
+      security-opt: no-new-privileges
+registry:
+  server: 462432303731.dkr.ecr.eu-north-1.amazonaws.com
+  username: AWS
+  password:
+    - KAMAL_REGISTRY_PASSWORD
+ssh:
+  user: ec2-user
+  port: "40222"
+  keys_only: true
+  keys:
+    - /root/.ssh/pilot
+proxy:
+  app_port: 3000
+  host: kamal-pilot.test
+  healthcheck:
+    path: /health
+    interval: 1
+    timeout: 2
+  run:
+    http_port: 18080
+    https_port: 18443
+    bind_ips:
+      - 127.0.0.1
+    options:
+      memory: 32m
+      cpus: 0.15
+volumes:
+  - /opt/terrahorse/data/tls/api.crt:/run/terrahorse-tls/api.crt:ro
+builder:
+  arch: arm64
+env:
+  clear:
+    NODE_ENV: production
+    NUXT_PUBLIC_ENVIRONMENT: preview
+    NUXT_PUBLIC_SITE_URL: https://dev.terrahorse.lt
+    NUXT_PUBLIC_I18N_BASE_URL: https://dev.terrahorse.lt
+    SALEOR_API_URL: https://api:8443/graphql/
+    NODE_EXTRA_CA_CERTS: /run/terrahorse-tls/api.crt
+    SALEOR_CHANNEL: terrahorse-eur
+    SALEOR_STOCK_COUNTRY_CODE: LT
+    SALEOR_STOCK_AVAILABILITY_MODE: channel-aggregate
+    APP_VERSION: <%= ENV.fetch("PILOT_IMAGE_VERSION") %>
+    NODE_OPTIONS: --max-old-space-size=96
+  secret:
+    - COMMERCE_EVENT_HMAC_KEY
+retain_containers: 2
+deploy_timeout: 35
+drain_timeout: 10
