@@ -29,7 +29,7 @@ jobs:
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: 1.15.8
-          # The bootstrap check sends Terraform console expressions through stdin.
+          # The bootstrap check reads Terraform's JSON plan output.
           terraform_wrapper: false
 
       - name: Check formatting
