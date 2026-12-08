@@ -82,45 +82,6 @@ locals {
     dashboard_admin_email = local.ec2_environments.prod.dashboard_admin_email
   })
 
-  dev_kamal_files = [
-    {
-      path        = "/etc/terrahorse/compose.dev-backend.yml"
-      owner       = "root:root"
-      permissions = "0644"
-      content     = file("${path.module}/cloud_init/compose.dev-backend.yml")
-    },
-    {
-      path        = "/etc/terrahorse/kamal/dev-storefront.yml"
-      owner       = "root:root"
-      permissions = "0644"
-      content     = file("${path.module}/../kamal/dev-storefront.yml")
-    },
-    {
-      path        = "/etc/terrahorse/kamal/local.rb"
-      owner       = "root:root"
-      permissions = "0644"
-      content     = file("${path.module}/../kamal/local.rb")
-    },
-    {
-      path        = "/var/lib/terrahorse-kamal/.kamal/secrets"
-      owner       = "root:root"
-      permissions = "0600"
-      content     = file("${path.module}/../.kamal/secrets")
-    },
-    {
-      path        = "/usr/local/sbin/terrahorse-deploy-dev-storefront"
-      owner       = "root:root"
-      permissions = "0755"
-      content     = file("${path.module}/../scripts/deploy-dev-storefront.sh")
-    },
-    {
-      path        = "/usr/local/sbin/terrahorse-render-dev-storefront-env"
-      owner       = "root:root"
-      permissions = "0755"
-      content     = file("${path.module}/../scripts/render-dev-storefront-env.sh")
-    },
-  ]
-
   ec2_cloud_init = {
     for environment, config in local.ec2_environments : environment => "#cloud-config\n${yamlencode({
       write_files = concat([
@@ -163,7 +124,42 @@ locals {
           permissions = "0644"
           content     = file("${path.module}/cloud_init/terrahorse-reconciler.service")
         }
-        ], environment == "dev" ? local.dev_kamal_files : local.storefront_log_files[environment], environment == "dev" ? [
+        ], environment == "dev" ? [
+        for entry in [
+          {
+            path   = "/etc/terrahorse/compose.${environment}-backend.yml"
+            source = "cloud_init/compose.${environment}-backend.yml"
+          },
+          {
+            path   = "/etc/terrahorse/kamal/${environment}-storefront.yml"
+            source = "../kamal/${environment}-storefront.yml"
+          },
+          {
+            path   = "/etc/terrahorse/kamal/local.rb"
+            source = "../kamal/local.rb"
+          },
+          {
+            path        = "/var/lib/terrahorse-kamal/.kamal/secrets"
+            source      = "../.kamal/secrets"
+            permissions = "0600"
+          },
+          {
+            path        = "/usr/local/sbin/terrahorse-deploy-${environment}-storefront"
+            source      = "../scripts/deploy-${environment}-storefront.sh"
+            permissions = "0755"
+          },
+          {
+            path        = "/usr/local/sbin/terrahorse-render-${environment}-storefront-env"
+            source      = "../scripts/render-${environment}-storefront-env.sh"
+            permissions = "0755"
+          },
+          ] : {
+          path        = entry.path
+          owner       = "root:root"
+          permissions = try(entry.permissions, "0644")
+          content     = file("${path.module}/${entry.source}")
+        }
+        ] : local.storefront_log_files[environment], environment == "dev" ? [
         {
           path        = "/usr/local/sbin/terrahorse-reconcile-shipment-dev"
           owner       = "root:root"
