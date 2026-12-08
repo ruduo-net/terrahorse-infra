@@ -1,38 +1,19 @@
 # TerraHorse dev storefront deployments with Kamal
 
-Kamal deploys the storefront directly from immutable ARM64 images in TerraHorse's existing ECR repository. It health-checks the new container before switching traffic, retains two stopped containers for rollback, and prunes images labeled for the dev storefront. Standard storefront updates use this path without an EC2 release bundle or a background release reconciler.
+The replacement dev EC2 host runs the storefront with Kamal. The existing GitHub Actions release request still arrives through Systems Manager. The host reconciles the Saleor stack, then uses Kamal to deploy the corresponding immutable ARM64 storefront image from ECR. Kamal health-checks the new container before switching traffic, retains two stopped containers for rollback, and prunes images labeled for the dev storefront.
 
-The storefront stays on the existing dev EC2 host. Kamal's proxy is a loopback-only origin at `127.0.0.1:18080` for `dev.terrahorse.lt`. The app uses the existing private Saleor network and TLS certificate and mounts the invoice runtime directory read-only. Saleor, its worker, PostgreSQL, Valkey, and the production release process keep their own deployment paths.
+The proxy listens on `127.0.0.1:3000` for `dev.terrahorse.lt`, so the Cloudflare origin and public callback URLs stay the same. The storefront joins Saleor's private Docker network, trusts its existing TLS certificate, mounts the invoice credentials directory read-only, and sends logs to `/terrahorse/dev/storefront`. Compose continues to own the backend services. The current dev host keeps its original deployment path until replacement.
 
-## Deploy a release
+## Release a storefront
 
-CI publishes a prebuilt image under an immutable tag with the image label `service=terrahorse-dev-storefront`. Only dev storefront images carry that label, so Kamal's cleanup is scoped to its own releases.
+CI publishes `terrahorse:dev-storefront-<short-sha>-<run-id>` with the service label `terrahorse-dev-storefront` and the digest of the original storefront image. The host checks both labels against the selected release and reports the normal `release-<short-sha>-<run-id>` version through `/health`. The invoice deployment checks that version and the same underlying image.
 
-Run `scripts/render-dev-storefront-env.sh` as root on the dev host through Systems Manager before deploying. It reads the storefront settings from the existing dev Parameter Store path and writes a Docker environment file under `/run/terrahorse-dev-storefront`. The application's secrets stay on the host. Refresh this file whenever deploying a release, including a redeploy of an older image.
+The deployment command renders the existing dev Parameter Store settings on the host. It runs the pinned upstream Kamal controller with a temporary EC2 Instance Connect key to the same host's SSH service on loopback. GitHub keeps its existing Systems Manager access. The EC2 role may grant a key only for `ec2-user` on tagged TerraHorse dev hosts.
 
-The operator runs upstream Kamal 2.12.0 from this checkout. The configuration uses a Dockerized controller, a local Systems Manager SSH tunnel on port 40222, an EC2 Instance Connect key at `/root/.ssh/terrahorse-dev-storefront` inside the controller, and the dev host key pinned in its known-hosts file. Supply a short-lived ECR credential as `KAMAL_REGISTRY_PASSWORD`.
+## Replace the dev host
 
-```bash
-ref=dev-storefront-RELEASE_ID
-STOREFRONT_RELEASE="$ref" kamal deploy -c kamal/dev-storefront.yml --skip-push --version "$ref"
-```
+1. Confirm the latest dev release succeeded and its matching Kamal image is in ECR. Confirm the persistent dev EBS data volume has a current backup and remains configured to survive termination.
+2. Apply the infrastructure changes and replace the dev instance using the current launch template in the data volume's availability zone. The boot process attaches the existing data volume and deploys the current desired release. It preserves the volume's filesystem and file ownership. Expect a service interruption while the single host is replaced.
+3. Confirm the deployment receipt refers to the new instance. Check `/health`, a real catalog product, a sandbox checkout and payment callback, invoice reachability, and storefront logs before declaring the replacement complete.
 
-From the dev host, confirm the served version and a real product before relying on the release.
-
-```bash
-curl -fsS -H 'Host: dev.terrahorse.lt' http://127.0.0.1:18080/health
-curl -fsS -H 'Host: dev.terrahorse.lt' \
-  http://127.0.0.1:18080/api/catalog/product/lt/agrobs-alpengruen-mash
-```
-
-Use `kamal rollback` for a retained container and verify the resulting version in `/health`. If it was pruned, deploy its immutable ECR tag again. Two stopped containers leave room for a failed release as well as a rollback target.
-
-## Switch the public dev origin
-
-1. Publish a labeled image and stage the same revision as the serving storefront. Verify the dev checkout and invoice paths, complete a sandbox payment and callback, and check storefront log collection.
-2. Remove storefront ownership from the normal dev Compose release and startup paths. Future backend releases continue to manage their own containers. Move the Cloudflare storefront origin to Kamal's loopback port and preserve the hostname and callback URLs.
-3. Repeat the checks against public dev. For cutover recovery, restore the previous Compose storefront at its saved image digest and point the origin back to it. Verify health and checkout.
-
-## Verified on dev
-
-Kamal switched between two ECR images, kept the previous release serving through 43 checks while rejecting an unhealthy image, and recovered an older release from ECR after pruning. A checkout created through Kamal was readable through both deployment paths and was deleted afterward. The existing public traffic remained on Compose throughout these checks.
+Kamal keeps the previous storefront serving if a new container fails its health check. To redeploy an older release, submit its retained release-bundle digest through the dev Systems Manager deployment command with a fresh deployment ID. The matching Kamal image must still be retained in ECR. The production deployment continues to use its existing Compose path.

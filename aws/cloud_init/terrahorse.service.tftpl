@@ -9,8 +9,13 @@ Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory=/opt/terrahorse/app
 ExecStartPre=/usr/bin/test -f ${compose_file}
+%{ if backend_only ~}
+ExecStart=/usr/bin/docker compose -f ${compose_file} -f /etc/terrahorse/compose.dev-backend.yml up -d
+ExecStop=/usr/bin/docker compose -f ${compose_file} -f /etc/terrahorse/compose.dev-backend.yml stop
+%{ else ~}
 ExecStart=/usr/bin/docker compose -f ${compose_file} up -d
 ExecStop=/usr/bin/docker compose -f ${compose_file} down
+%{ endif ~}
 
 [Install]
 WantedBy=multi-user.target

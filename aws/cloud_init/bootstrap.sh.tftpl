@@ -5,6 +5,10 @@ set -a
 set +a
 
 dnf install -y awscli-2 docker jq openssl util-linux xfsprogs
+%{ if kamal_storefront ~}
+dnf install -y ec2-instance-connect openssh-clients
+systemctl enable --now sshd
+%{ endif ~}
 install -d -m 0755 /usr/local/lib/docker/cli-plugins
 curl -fsSL https://github.com/docker/compose/releases/latest/download/docker-compose-linux-aarch64 \
   -o /usr/local/lib/docker/cli-plugins/docker-compose
@@ -79,8 +83,13 @@ done
 log "Found data device $${data_device}"
 
 if ! blkid "$${data_device}" >/dev/null 2>&1; then
+%{ if kamal_storefront ~}
+  log "The persistent dev data volume has no detectable filesystem"
+  exit 1
+%{ else ~}
   log "Data device has no filesystem, creating XFS filesystem"
   mkfs.xfs "$${data_device}"
+%{ endif ~}
 fi
 
 if ! mountpoint -q /opt/terrahorse/data; then
@@ -110,12 +119,21 @@ until aws ecr get-login-password | \
   sleep 15
 done
 
+%{ if kamal_storefront ~}
+# Preserve owners on the attached data volume when replacing the dev instance.
+chown ec2-user:ec2-user /opt/terrahorse /opt/terrahorse/app
+%{ else ~}
 chown -R ec2-user:ec2-user /opt/terrahorse
+%{ endif ~}
 chown 70:70 /opt/terrahorse/data/postgres
 chmod 0700 /opt/terrahorse/data/postgres
 
 install -d -m 0755 /opt/terrahorse/releases
 
 systemctl daemon-reload
+%{ if kamal_storefront ~}
+systemctl enable terrahorse-backend.service
+%{ else ~}
 systemctl enable terrahorse.service
+%{ endif ~}
 systemctl enable --now terrahorse-reconciler.service

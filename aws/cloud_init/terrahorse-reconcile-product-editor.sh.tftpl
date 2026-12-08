@@ -124,7 +124,11 @@ ensure_product_editor_network() {
 compose_main() {
   local env_file="$1" compose_file="$2"
   shift 2
+%{ if kamal_storefront ~}
+  docker compose --env-file "$${env_file}" -f "$${compose_file}" -f /etc/terrahorse/compose.dev-backend.yml "$@"
+%{ else ~}
   docker compose --env-file "$${env_file}" -f "$${compose_file}" -f /etc/terrahorse/compose.storefront-logs.yml "$@"
+%{ endif ~}
 }
 
 start_and_verify_active_release() {
@@ -139,9 +143,9 @@ start_and_verify_active_release() {
   fi
   docker compose --env-file "$${app_dir}/.env" -f "$${app_dir}/compose.ec2.yml" exec -T media nginx -t >/dev/null || return 1
   docker compose --env-file "$${app_dir}/.env" -f "$${app_dir}/compose.ec2.yml" exec -T media nginx -s reload >/dev/null || return 1
-  systemctl start terrahorse.service || return 1
+  systemctl start %{ if kamal_storefront }terrahorse-backend.service%{ else }terrahorse.service%{ endif } || return 1
   for attempt in $(seq 1 12); do
-    if curl -fsS http://127.0.0.1:3000/health >/dev/null 2>&1 && \
+    if curl -fsS %{ if kamal_storefront }-H 'Host: dev.terrahorse.lt' %{ endif }http://127.0.0.1:3000/health >/dev/null 2>&1 && \
       curl -ksSf https://127.0.0.1:8443/graphql/ \
         -H 'Content-Type: application/json' \
         --data '{"query":"{ __typename }"}' >/dev/null 2>&1 && \
@@ -238,7 +242,11 @@ reconcile_once() {
     ensure_product_editor_network
   fi
   compose_main "$${env_file}" "$${candidate}.tmp/compose.ec2.yml" config >/dev/null
+%{ if kamal_storefront ~}
+  compose_main "$${env_file}" "$${candidate}.tmp/compose.ec2.yml" pull >/dev/null
+%{ else ~}
   docker compose --env-file "$${env_file}" -f "$${candidate}.tmp/compose.ec2.yml" pull >/dev/null
+%{ endif ~}
   if [ "$${environment}" = dev ] && [ "$${editor_available}" = true ]; then
     docker compose --env-file "$${env_file}" -f "$${candidate}.tmp/compose.product-editor.yml" config >/dev/null
     docker compose --env-file "$${env_file}" -f "$${candidate}.tmp/compose.product-editor.yml" pull >/dev/null
@@ -316,18 +324,29 @@ reconcile_once() {
     fi
   fi
   if [ "$${proxy_ready}" = true ]; then
-    systemctl start terrahorse.service
+    systemctl start %{ if kamal_storefront }terrahorse-backend.service%{ else }terrahorse.service%{ endif }
   fi
   healthy=false
   if [ "$${proxy_ready}" = true ]; then
     for attempt in $(seq 1 12); do
+%{ if kamal_storefront ~}
+      if curl -ksSf https://127.0.0.1:8443/graphql/ \
+%{ else ~}
       if curl -fsS http://127.0.0.1:3000/health >/dev/null 2>&1 && \
         curl -ksSf https://127.0.0.1:8443/graphql/ \
+%{ endif ~}
           -H 'Content-Type: application/json' \
           --data '{"query":"{ __typename }"}' >/dev/null 2>&1 && \
         { [ "$${environment}" != dev ] || [ "$${editor_available}" != true ] || curl -fsS http://127.0.0.1:3100/health >/dev/null 2>&1; }; then
+%{ if kamal_storefront ~}
+        if /usr/local/sbin/terrahorse-deploy-dev-storefront "$${app_version}" "$${storefront_image}"; then
+          healthy=true
+        fi
+        break
+%{ else ~}
         healthy=true
         break
+%{ endif ~}
       fi
       sleep 5
     done
@@ -385,7 +404,7 @@ reconcile_requested=false
 trap 'reconcile_requested=true' USR1
 while true; do
   reconcile_requested=false
-  if /usr/local/sbin/terrahorse-reconcile --once; then
+  if "$0" --once; then
     :
   else
     failed_release="$(aws ssm get-parameter --name "$${desired_parameter}" --query Parameter.Value --output text 2>/dev/null || true)"

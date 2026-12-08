@@ -9,7 +9,7 @@ jobs:
         with: { node-version: 24.21.0 }
       - run: |
           for file in scripts/*.sh; do
-            if [ "$file" = scripts/reconcile-shipment-dev.sh ]; then
+            if [ "$file" = scripts/reconcile-shipment-dev.sh ] || [ "$file" = scripts/deploy-dev-storefront.sh ]; then
               bash -n "$file"
             else
               sh -n "$file"

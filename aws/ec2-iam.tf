@@ -109,3 +109,22 @@ resource "aws_iam_instance_profile" "ec2" {
   name = "${local.account_name}-ec2-${each.key}"
   role = aws_iam_role.ec2[each.key].name
 }
+
+resource "aws_iam_role_policy" "dev-storefront-loopback-ssh" {
+  name = "terrahorse-dev-storefront-loopback-ssh"
+  role = aws_iam_role.ec2["dev"].name
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = "ec2-instance-connect:SendSSHPublicKey"
+      Resource = "arn:aws:ec2:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:instance/*"
+      Condition = {
+        StringEquals = {
+          "ec2:osuser"           = "ec2-user"
+          "aws:ResourceTag/Name" = local.ec2_environments["dev"].name
+        }
+      }
+    }]
+  })
+}

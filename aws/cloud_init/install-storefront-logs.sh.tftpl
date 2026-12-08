@@ -9,6 +9,9 @@ if [ "$role" != "${expected_host_role}" ]; then
   exit 1
 fi
 
+# Replacement dev hosts already route the Kamal storefront to the same log group.
+[ ! -f /etc/terrahorse/compose.dev-backend.yml ] || exit 0
+
 install_file() {
   path="$1"
   permissions="$2"
