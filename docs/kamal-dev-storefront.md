@@ -1,6 +1,6 @@
 # TerraHorse dev storefront Kamal pilot
 
-This runs a read-only shadow storefront on the existing dev EC2 host. Its proxy listens on loopback ports 18080 and 18443. Requests to port 18080 need the host header `kamal-pilot.test`. The current dev storefront still serves on port 3000 through Cloudflare. The pilot joins the existing Compose network and trusts the mounted certificate for Saleor's private GraphQL endpoint. It uses a pilot-only HMAC key and never receives payment or email credentials.
+This runs a loopback-only shadow storefront on the existing dev EC2 host. Its proxy listens on loopback ports 18080 and 18443. Requests to port 18080 need the host header `kamal-pilot.test`. The current dev storefront still serves on port 3000 through Cloudflare. The pilot joins the existing Compose network and trusts the mounted certificate for Saleor's private GraphQL endpoint. It uses a pilot-only HMAC key and never receives payment or email credentials.
 
 ## Deploy and recover an image
 
@@ -27,7 +27,14 @@ Use `kamal rollback` for a retained container. Kamal 2.12.0 can return success w
 
 The pilot deploys directly from ECR. There is no release-bundle image, SSM desired-state pointer, or background reconciler in this path. Kamal owns storefront health checks, traffic switching, retained releases, and image cleanup. PostgreSQL, Valkey, the Saleor API and worker, and the existing deployment pipeline continue to use their existing services.
 
-Before moving the public dev storefront, make Kamal the only owner of the storefront container. Move only storefront traffic to the Kamal proxy, preserve the current checkout and webhook configuration, and verify those paths along with invoices and the return to the Compose storefront. Keep the existing backend release and production deployment paths available during that cutover.
+## Public dev cutover
+
+1. Publish an explicitly labeled storefront image in CI and give Kamal a dedicated repository or service label so its pruning is scoped to the images it owns. Use the existing GitHub OIDC and Systems Manager boundary for deploy requests.
+2. Stage the Kamal candidate on a separate loopback port using the current dev checkout, webhook, and email configuration. Resolve secrets on the dev host and mount the existing invoice runtime directory read-only. Verify the served version, real catalog data, a sandbox checkout and payment callback, and invoice reachability before changing routing.
+3. Disable Compose ownership of the storefront in the normal dev release and host startup paths. Future backend releases should still manage Saleor and its backing services. Switch only the storefront origin to Kamal after rehearsal, keeping the same public hostname and callback URLs.
+4. Verify the same commerce checks through the public dev hostname. To back out, restore the Compose storefront using the saved immutable image and environment, point traffic back to it, and verify health and checkout. Keep the backend and production deployment paths available throughout.
+
+The checked-in configuration is for the pilot. Its test HMAC key and limited runtime configuration are unsuitable for the public dev hostname.
 
 ## Observed on dev
 
