@@ -11,39 +11,43 @@ resource "aws_ecr_repository" "terrahorse" {
   }
 }
 
+data "aws_ecr_lifecycle_policy_document" "terrahorse" {
+  rule {
+    priority    = 1
+    description = "Expire untagged images after 7 days"
+
+    selection {
+      tag_status   = "untagged"
+      count_type   = "sinceImagePushed"
+      count_unit   = "days"
+      count_number = 7
+    }
+
+    action {
+      type = "expire"
+    }
+  }
+
+  rule {
+    priority    = 2
+    description = "Keep the newest 30 tagged images"
+
+    selection {
+      tag_status       = "tagged"
+      tag_pattern_list = ["*"]
+      count_type       = "imageCountMoreThan"
+      count_number     = 30
+    }
+
+    action {
+      type = "expire"
+    }
+  }
+}
+
 resource "aws_ecr_lifecycle_policy" "terrahorse" {
   repository = aws_ecr_repository.terrahorse.name
-
-  policy = jsonencode({
-    rules = [
-      {
-        rulePriority = 1
-        description  = "Expire untagged images after 7 days"
-        selection = {
-          tagStatus   = "untagged"
-          countType   = "sinceImagePushed"
-          countUnit   = "days"
-          countNumber = 7
-        }
-        action = {
-          type = "expire"
-        }
-      },
-      {
-        rulePriority = 2
-        description  = "Keep the newest 30 tagged images"
-        selection = {
-          tagStatus      = "tagged"
-          tagPatternList = ["*"]
-          countType      = "imageCountMoreThan"
-          countNumber    = 30
-        }
-        action = {
-          type = "expire"
-        }
-      }
-    ]
-  })
+  policy     = data.aws_ecr_lifecycle_policy_document.terrahorse.json
 }
 
 resource "aws_ecr_repository" "terrahorse-release" {
@@ -59,20 +63,25 @@ resource "aws_ecr_repository" "terrahorse-release" {
   }
 }
 
+data "aws_ecr_lifecycle_policy_document" "terrahorse-release" {
+  rule {
+    priority    = 1
+    description = "Keep the newest 20 release bundles"
+
+    selection {
+      tag_status       = "tagged"
+      tag_pattern_list = ["release-*"]
+      count_type       = "imageCountMoreThan"
+      count_number     = 20
+    }
+
+    action {
+      type = "expire"
+    }
+  }
+}
+
 resource "aws_ecr_lifecycle_policy" "terrahorse-release" {
   repository = aws_ecr_repository.terrahorse-release.name
-
-  policy = jsonencode({
-    rules = [{
-      rulePriority = 1
-      description  = "Keep the newest 20 release bundles"
-      selection = {
-        tagStatus      = "tagged"
-        tagPatternList = ["release-*"]
-        countType      = "imageCountMoreThan"
-        countNumber    = 20
-      }
-      action = { type = "expire" }
-    }]
-  })
+  policy     = data.aws_ecr_lifecycle_policy_document.terrahorse-release.json
 }

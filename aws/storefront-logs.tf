@@ -43,19 +43,22 @@ resource "aws_cloudwatch_log_group" "storefront" {
   retention_in_days = 731
 }
 
+data "aws_iam_policy_document" "storefront-logs" {
+  for_each = local.ec2_environments
+
+  statement {
+    effect    = "Allow"
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = ["${aws_cloudwatch_log_group.storefront[each.key].arn}:log-stream:*"]
+  }
+}
+
 resource "aws_iam_role_policy" "storefront-logs" {
   for_each = local.ec2_environments
 
-  name = "${local.account_name}-${each.key}-storefront-logs"
-  role = aws_iam_role.ec2[each.key].name
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect   = "Allow"
-      Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
-      Resource = "${aws_cloudwatch_log_group.storefront[each.key].arn}:log-stream:*"
-    }]
-  })
+  name   = "${local.account_name}-${each.key}-storefront-logs"
+  role   = aws_iam_role.ec2[each.key].name
+  policy = data.aws_iam_policy_document.storefront-logs[each.key].json
 }
 
 resource "aws_ssm_document" "storefront-logs" {
