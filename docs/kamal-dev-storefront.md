@@ -1,41 +1,38 @@
-# TerraHorse dev storefront Kamal pilot
+# TerraHorse dev storefront deployments with Kamal
 
-This runs a loopback-only shadow storefront on the existing dev EC2 host. Its proxy listens on loopback ports 18080 and 18443. Requests to port 18080 need the host header `kamal-pilot.test`. The current dev storefront still serves on port 3000 through Cloudflare. The pilot joins the existing Compose network and trusts the mounted certificate for Saleor's private GraphQL endpoint. It uses a pilot-only HMAC key and never receives payment or email credentials.
+Kamal deploys the storefront directly from immutable ARM64 images in TerraHorse's existing ECR repository. It health-checks the new container before switching traffic, retains two stopped containers for rollback, and prunes images labeled for the dev storefront. Standard storefront updates use this path without an EC2 release bundle or a background release reconciler.
 
-## Deploy and recover an image
+The storefront stays on the existing dev EC2 host. Kamal's proxy is a loopback-only origin at `127.0.0.1:18080` for `dev.terrahorse.lt`. The app uses the existing private Saleor network and TLS certificate and mounts the invoice runtime directory read-only. Saleor, its worker, PostgreSQL, Valkey, and the production release process keep their own deployment paths.
 
-Use upstream Kamal 2.12.0. Run it from this checkout so it can resolve `.kamal/secrets`. The config is for a Dockerized Kamal controller with a host-side Systems Manager SSH tunnel on port 40222. Use EC2 Instance Connect for temporary client authentication, and pin the dev instance's verified SSH host key in the controller. Provide a short-lived ECR password as `KAMAL_REGISTRY_PASSWORD` and an independent 32-character or longer test key as `COMMERCE_EVENT_HMAC_KEY`.
+## Deploy a release
 
-Publish the existing ARM64 storefront image to the dedicated pilot ECR repository with the OCI image label `service=terrahorse-dev-kamal-pilot`. This label is required by Kamal to validate and prune its own images. The pilot variants verified here used an image derived from each existing ECR digest with just the service label added.
+CI publishes a prebuilt image under an immutable tag with the image label `service=terrahorse-dev-storefront`. Only dev storefront images carry that label, so Kamal's cleanup is scoped to its own releases.
+
+Run `scripts/render-dev-storefront-env.sh` as root on the dev host through Systems Manager before deploying. It reads the storefront settings from the existing dev Parameter Store path and writes a Docker environment file under `/run/terrahorse-dev-storefront`. The application's secrets stay on the host. Refresh this file whenever deploying a release, including a redeploy of an older image.
+
+The operator runs upstream Kamal 2.12.0 from this checkout. The configuration uses a Dockerized controller, a local Systems Manager SSH tunnel on port 40222, an EC2 Instance Connect key at `/root/.ssh/terrahorse-dev-storefront` inside the controller, and the dev host key pinned in its known-hosts file. Supply a short-lived ECR credential as `KAMAL_REGISTRY_PASSWORD`.
 
 ```bash
-ref=pilot-d27d769
-PILOT_IMAGE_VERSION="$ref" kamal deploy -c kamal/dev-storefront.yml --skip-push --version "$ref"
+ref=dev-storefront-RELEASE_ID
+STOREFRONT_RELEASE="$ref" kamal deploy -c kamal/dev-storefront.yml --skip-push --version "$ref"
 ```
 
-From the dev host, verify the expected version in the health response after each deploy or rollback. The product request exercises the private Saleor connection.
+From the dev host, confirm the served version and a real product before relying on the release.
 
 ```bash
-curl -fsS -H 'Host: kamal-pilot.test' http://127.0.0.1:18080/health
-curl -fsS -H 'Host: kamal-pilot.test' \
+curl -fsS -H 'Host: dev.terrahorse.lt' http://127.0.0.1:18080/health
+curl -fsS -H 'Host: dev.terrahorse.lt' \
   http://127.0.0.1:18080/api/catalog/product/lt/agrobs-alpengruen-mash
 ```
 
-Use `kamal rollback` for a retained container. Kamal 2.12.0 can return success when the requested container no longer exists, so check the served version. If the container was pruned, deploy its immutable ECR tag again with the same command above. Keep two stopped containers because a failed candidate can occupy a retention slot.
+Use `kamal rollback` for a retained container and verify the resulting version in `/health`. If it was pruned, deploy its immutable ECR tag again. Two stopped containers leave room for a failed release as well as a rollback target.
 
-## Scope of the replacement
+## Switch the public dev origin
 
-The pilot deploys directly from ECR. There is no release-bundle image, SSM desired-state pointer, or background reconciler in this path. Kamal owns storefront health checks, traffic switching, retained releases, and image cleanup. PostgreSQL, Valkey, the Saleor API and worker, and the existing deployment pipeline continue to use their existing services.
+1. Publish a labeled image and stage the same revision as the serving storefront. Verify the dev checkout and invoice paths, complete a sandbox payment and callback, and check storefront log collection.
+2. Remove storefront ownership from the normal dev Compose release and startup paths. Future backend releases continue to manage their own containers. Move the Cloudflare storefront origin to Kamal's loopback port and preserve the hostname and callback URLs.
+3. Repeat the checks against public dev. For cutover recovery, restore the previous Compose storefront at its saved image digest and point the origin back to it. Verify health and checkout.
 
-## Public dev cutover
+## Verified on dev
 
-1. Publish an explicitly labeled storefront image in CI and give Kamal a dedicated repository or service label so its pruning is scoped to the images it owns. Use the existing GitHub OIDC and Systems Manager boundary for deploy requests.
-2. Stage the Kamal candidate on a separate loopback port using the current dev checkout, webhook, and email configuration. Resolve secrets on the dev host and mount the existing invoice runtime directory read-only. Verify the served version, real catalog data, a sandbox checkout and payment callback, and invoice reachability before changing routing.
-3. Disable Compose ownership of the storefront in the normal dev release and host startup paths. Future backend releases should still manage Saleor and its backing services. Switch only the storefront origin to Kamal after rehearsal, keeping the same public hostname and callback URLs.
-4. Verify the same commerce checks through the public dev hostname. To back out, restore the Compose storefront using the saved immutable image and environment, point traffic back to it, and verify health and checkout. Keep the backend and production deployment paths available throughout.
-
-The checked-in configuration is for the pilot. Its test HMAC key and limited runtime configuration are unsuitable for the public dev hostname.
-
-## Observed on dev
-
-Two ECR versions served through the Kamal proxy. A deliberately unhealthy candidate failed its gate, and all 43 checks during that failure served the previous version. The next valid switch returned no failed health responses in 36 samples. The older version was successfully re-deployed from ECR after pruning, then a retained version was restored using `kamal rollback`. The final pilot read AlpenGrün Mash over Saleor's internal TLS connection and the public dev storefront's host health check continued to pass.
+Kamal switched between two ECR images, kept the previous release serving through 43 checks while rejecting an unhealthy image, and recovered an older release from ECR after pruning. A checkout created through Kamal was readable through both deployment paths and was deleted afterward. The existing public traffic remained on Compose throughout these checks.
