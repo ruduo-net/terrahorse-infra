@@ -1,5 +1,13 @@
 service: terrahorse-dev-storefront
 image: terrahorse
+logging:
+  driver: awslogs
+  options:
+    awslogs-group: /terrahorse/dev/storefront
+    awslogs-region: eu-north-1
+    awslogs-create-group: "false"
+    mode: non-blocking
+    max-buffer-size: 4m
 servers:
   web:
     hosts:
