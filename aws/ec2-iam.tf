@@ -68,13 +68,16 @@ data "aws_iam_policy_document" "ec2-parameters" {
     ]
   }
 
-  statement {
-    effect  = "Allow"
-    actions = ["ssm:PutParameter"]
+  dynamic "statement" {
+    for_each = each.value.deployment_mode == "compose" ? [each.key] : []
 
-    resources = [
-      "arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter/terrahorse/${each.key}/ec2/deploy/status",
-    ]
+    content {
+      effect  = "Allow"
+      actions = ["ssm:PutParameter"]
+      resources = [
+        "arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter/terrahorse/${statement.value}/ec2/deploy/status",
+      ]
+    }
   }
 
   dynamic "statement" {

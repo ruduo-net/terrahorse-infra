@@ -13,13 +13,9 @@ storefront continues serving traffic.
 
 ## Verify the rollout
 
-After applying Terraform, check that the `terrahorse-dev-storefront-logs` and
-`terrahorse-prod-storefront-logs` Systems Manager associations succeed on their
-respective running hosts. The existing dev host picks up the logging driver on
-its next Compose reconciliation. The dev Kamal deployment uses the same log
-group once Terraform has provisioned it and Kamal starts a new container. A
-production host picks up the logging driver on first launch or the next
-production storefront deployment.
+The Kamal storefront uses its environment's log group from the first deploy.
+For a running production Compose host, check the
+`terrahorse-prod-storefront-logs` Systems Manager association.
 
 In each active environment, send a GET to the storefront's `/lt` page with a
 unique `X-Request-Id` and find that ID in the corresponding log group. After the

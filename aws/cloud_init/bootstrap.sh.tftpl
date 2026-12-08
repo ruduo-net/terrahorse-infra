@@ -5,16 +5,18 @@ set -a
 set +a
 
 dnf install -y awscli-2 docker jq openssl util-linux xfsprogs
+%{ if deployment_mode == "compose" ~}
 install -d -m 0755 /usr/local/lib/docker/cli-plugins
 curl -fsSL https://github.com/docker/compose/releases/latest/download/docker-compose-linux-aarch64 \
   -o /usr/local/lib/docker/cli-plugins/docker-compose
 chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+%{ endif ~}
 
 log() {
   echo "$(date --iso-8601=seconds) [terrahorse-bootstrap] $*"
 }
 
-log "Docker and Docker Compose installation completed"
+log "Docker installation completed"
 
 sysctl -w net.core.rmem_max=7500000
 sysctl -w net.core.rmem_default=7500000
@@ -83,7 +85,7 @@ if ! blkid "$${data_device}" >/dev/null 2>&1; then
   log "Data device has no filesystem, creating XFS filesystem"
   mkfs.xfs "$${data_device}"
 %{ else ~}
-  log "The persistent dev data volume has no detectable filesystem"
+  log "The persistent data volume has no detectable filesystem"
   exit 1
 %{ endif ~}
 fi
@@ -104,19 +106,8 @@ mkdir -p \
   /opt/terrahorse/data/redis \
   /opt/terrahorse/data/tls
 
-systemctl start docker
-
-aws_account_id=$(aws sts get-caller-identity \
-  --query Account \
-  --output text)
-ecr_registry="$${aws_account_id}.dkr.ecr.$${AWS_REGION}.amazonaws.com"
-until aws ecr get-login-password | \
-  docker login --username AWS --password-stdin "$${ecr_registry}"; do
-  sleep 15
-done
-
 %{ if !initialize_data_volume ~}
-# Preserve owners on the attached data volume when replacing the dev instance.
+# Preserve owners on the attached data volume when replacing the instance.
 chown ec2-user:ec2-user /opt/terrahorse /opt/terrahorse/app
 %{ else ~}
 chown -R ec2-user:ec2-user /opt/terrahorse
@@ -124,8 +115,31 @@ chown -R ec2-user:ec2-user /opt/terrahorse
 chown 70:70 /opt/terrahorse/data/postgres
 chmod 0700 /opt/terrahorse/data/postgres
 
-install -d -m 0755 /opt/terrahorse/releases
-
 systemctl daemon-reload
-systemctl enable ${compose_service}
+systemctl start docker
+
+%{ if deployment_mode == "compose" ~}
+aws_account_id=$(aws sts get-caller-identity --query Account --output text)
+ecr_registry="$${aws_account_id}.dkr.ecr.$${AWS_REGION}.amazonaws.com"
+until aws ecr get-login-password | \
+  docker login --username AWS --password-stdin "$${ecr_registry}"; do
+  sleep 15
+done
+install -d -m 0755 /opt/terrahorse/releases
+systemctl enable terrahorse.service
 systemctl enable --now terrahorse-reconciler.service
+%{ else ~}
+tls=/opt/terrahorse/data/tls
+if [ ! -e "$tls/api.crt" ] && [ ! -e "$tls/api.key" ]; then
+  umask 077
+  openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 3650 \
+    -keyout "$tls/api.key.tmp" -out "$tls/api.crt.tmp" \
+    -subj '/CN=api' -addext 'subjectAltName=DNS:api,DNS:localhost,IP:127.0.0.1'
+  chmod 0644 "$tls/api.crt.tmp"
+  mv -f "$tls/api.key.tmp" "$tls/api.key"
+  mv -f "$tls/api.crt.tmp" "$tls/api.crt"
+fi
+test -s "$tls/api.key"
+openssl x509 -in "$tls/api.crt" -noout
+log "Kamal host is ready"
+%{ endif ~}

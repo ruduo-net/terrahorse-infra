@@ -69,7 +69,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "terrahorse" {
 
   config = {
     ingress = concat(
-      each.key == "dev" ? [
+      local.ec2_environments[each.key].enable_shipment_operator ? [
         {
           hostname = each.value.hostname
           path     = "^/shipment-operator/assets/_nuxt/.*$"
