@@ -59,7 +59,7 @@ resource "aws_iam_role_policy" "storefront-logs" {
 }
 
 resource "aws_ssm_document" "storefront-logs" {
-  for_each = local.ec2_environments
+  for_each = { prod = local.ec2_environments.prod }
 
   name            = "${local.account_name}-${each.key}-storefront-logs"
   document_type   = "Command"
@@ -80,7 +80,7 @@ resource "aws_ssm_document" "storefront-logs" {
           files = concat(local.storefront_log_files[each.key], [{
             path        = "/usr/local/sbin/terrahorse-reconcile"
             permissions = "0755"
-            content     = local.ec2_reconcilers[each.key]
+            content     = local.prod_reconciler
           }])
         })]
       }
@@ -89,7 +89,7 @@ resource "aws_ssm_document" "storefront-logs" {
 }
 
 resource "aws_ssm_association" "storefront-logs" {
-  for_each = local.ec2_environments
+  for_each = { prod = local.ec2_environments.prod }
 
   association_name = "${local.account_name}-${each.key}-storefront-logs"
   name             = aws_ssm_document.storefront-logs[each.key].name

@@ -77,17 +77,10 @@ resource "aws_ebs_volume" "data" {
 }
 
 locals {
-  ec2_reconcilers = {
-    # Product Editor lifecycle code stays out of the production reconciler.
-    for environment, config in local.ec2_environments : environment => templatefile(
-      environment == "dev" ? "${path.module}/cloud_init/terrahorse-reconcile-product-editor.sh.tftpl" : "${path.module}/cloud_init/terrahorse-reconcile.sh.tftpl",
-      {
-        environment           = environment
-        dashboard_admin_email = config.dashboard_admin_email
-        kamal_storefront      = false
-      }
-    )
-  }
+  prod_reconciler = templatefile("${path.module}/cloud_init/terrahorse-reconcile.sh.tftpl", {
+    environment           = "prod"
+    dashboard_admin_email = local.ec2_environments.prod.dashboard_admin_email
+  })
 
   dev_kamal_files = [
     {
@@ -97,28 +90,16 @@ locals {
       content     = file("${path.module}/cloud_init/compose.dev-backend.yml")
     },
     {
-      path        = "/etc/terrahorse/kamal/dev-storefront.yml"
+      path        = "/etc/terrahorse/kamal-sshd.conf"
       owner       = "root:root"
       permissions = "0644"
-      content     = file("${path.module}/../kamal/dev-storefront.yml")
+      content     = file("${path.module}/cloud_init/kamal-sshd.conf")
     },
     {
-      path        = "/etc/terrahorse/kamal/.kamal/secrets"
-      owner       = "root:root"
-      permissions = "0644"
-      content     = file("${path.module}/../.kamal/secrets")
-    },
-    {
-      path        = "/etc/terrahorse/kamal/render-dev-storefront-env.sh"
+      path        = "/usr/local/sbin/terrahorse-render-dev-storefront-env"
       owner       = "root:root"
       permissions = "0755"
       content     = file("${path.module}/../scripts/render-dev-storefront-env.sh")
-    },
-    {
-      path        = "/usr/local/sbin/terrahorse-deploy-dev-storefront"
-      owner       = "root:root"
-      permissions = "0755"
-      content     = file("${path.module}/../scripts/deploy-dev-storefront.sh")
     },
   ]
 
@@ -136,38 +117,33 @@ locals {
           owner       = "root:root"
           permissions = "0755"
           content = templatefile("${path.module}/cloud_init/bootstrap.sh.tftpl", {
-            data_volume_id   = aws_ebs_volume.data[environment].id
-            kamal_storefront = environment == "dev"
+            data_volume_id         = aws_ebs_volume.data[environment].id
+            initialize_data_volume = environment != "dev"
+            compose_service        = environment == "dev" ? "terrahorse-backend.service" : "terrahorse.service"
           })
         },
         {
-          path        = environment == "dev" ? "/usr/local/sbin/terrahorse-reconcile-dev" : "/usr/local/sbin/terrahorse-reconcile"
+          path        = "/usr/local/sbin/terrahorse-reconcile"
           owner       = "root:root"
           permissions = "0755"
           content = environment == "dev" ? templatefile("${path.module}/cloud_init/terrahorse-reconcile-product-editor.sh.tftpl", {
-            environment           = environment
             dashboard_admin_email = config.dashboard_admin_email
-            kamal_storefront      = true
-          }) : local.ec2_reconcilers[environment]
+          }) : local.prod_reconciler
         },
         {
           path        = environment == "dev" ? "/etc/systemd/system/terrahorse-backend.service" : "/etc/systemd/system/terrahorse.service"
           owner       = "root:root"
           permissions = "0644"
-          content = templatefile("${path.module}/cloud_init/terrahorse.service.tftpl", {
-            compose_file = config.compose_file
-            backend_only = environment == "dev"
-          })
+          content = templatefile(
+            environment == "dev" ? "${path.module}/cloud_init/terrahorse-backend.service.tftpl" : "${path.module}/cloud_init/terrahorse.service.tftpl",
+            { compose_file = config.compose_file }
+          )
         },
         {
           path        = "/etc/systemd/system/terrahorse-reconciler.service"
           owner       = "root:root"
           permissions = "0644"
-          content = environment == "dev" ? replace(
-            file("${path.module}/cloud_init/terrahorse-reconciler.service"),
-            "ExecStart=/usr/local/sbin/terrahorse-reconcile",
-            "ExecStart=/usr/local/sbin/terrahorse-reconcile-dev"
-          ) : file("${path.module}/cloud_init/terrahorse-reconciler.service")
+          content     = file("${path.module}/cloud_init/terrahorse-reconciler.service")
         }
         ], environment == "dev" ? local.dev_kamal_files : local.storefront_log_files[environment], environment == "dev" ? [
         {
@@ -189,7 +165,9 @@ locals {
           content     = file("${path.module}/cloud_init/terrahorse-shipment-operator.timer")
         }
       ] : [])
-      runcmd = concat([
+      runcmd = concat(environment == "dev" ? [
+        ["systemctl", "mask", "--now", "sshd.service"],
+        ] : [], [
         ["/usr/local/sbin/terrahorse-bootstrap"]
       ], environment == "dev" ? [["systemctl", "enable", "--now", "terrahorse-shipment-operator.timer"]] : [])
       swap = {

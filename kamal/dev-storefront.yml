@@ -11,7 +11,7 @@ logging:
 servers:
   web:
     hosts:
-      - <%= ENV.fetch("STOREFRONT_SSH_HOST", "host.docker.internal").inspect %>
+      - 127.0.0.1
     options:
       memory: 512m
       cpus: 1.0
@@ -29,10 +29,11 @@ registry:
     - KAMAL_REGISTRY_PASSWORD
 ssh:
   user: ec2-user
-  port: <%= ENV.fetch("STOREFRONT_SSH_PORT", "40222").inspect %>
+  port: "40222"
   keys_only: true
-  keys:
-    - /root/.ssh/terrahorse-dev-storefront
+  forward_agent: false
+  config:
+    - <%= ENV.fetch("STOREFRONT_SSH_CONFIG").inspect %>
 proxy:
   app_port: 3000
   host: dev.terrahorse.lt
