@@ -12,9 +12,8 @@ locals {
       min_size                          = 1
       desired_capacity                  = 1
       max_size                          = 1
-      storefront_deployer               = "kamal"
+      deployment_mode                   = "kamal"
       storefront_runtime_environment    = "preview"
-      reconciler_template               = "terrahorse-reconcile-product-editor.sh.tftpl"
       initialize_data_volume            = false
       enable_shipment_operator          = true
       mask_sshd                         = true
@@ -37,9 +36,8 @@ locals {
       min_size                          = 0
       desired_capacity                  = 0
       max_size                          = 1
-      storefront_deployer               = "compose"
+      deployment_mode                   = "compose"
       storefront_runtime_environment    = "production"
-      reconciler_template               = "terrahorse-reconcile.sh.tftpl"
       initialize_data_volume            = true
       enable_shipment_operator          = false
       mask_sshd                         = false

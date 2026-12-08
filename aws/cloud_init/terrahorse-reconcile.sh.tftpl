@@ -13,15 +13,7 @@ app_dir=/opt/terrahorse/app
 release_dir=/opt/terrahorse/releases
 tls_dir=/opt/terrahorse/data/tls
 reconcile_lock=/run/terrahorse-reconcile.lock
-%{ if storefront_deployer == "kamal" ~}
-runtime_environment=${runtime_environment}
-%{ else ~}
-case "$${environment}" in
-  dev) runtime_environment=preview ;;
-  prod) runtime_environment=production ;;
-  *) runtime_environment="$${environment}" ;;
-esac
-%{ endif ~}
+runtime_environment="${runtime_environment}"
 
 write_status() {
   local state="$1" release="$2" deployment_id="$3" message="$4"
@@ -70,7 +62,7 @@ ensure_internal_tls() {
 compose_main() {
   local env_file="$1" compose_file="$2"
   shift 2
-  docker compose --env-file "$${env_file}" -f "$${compose_file}" -f /etc/terrahorse/%{ if storefront_deployer == "kamal" }compose.backend.yml%{ else }compose.storefront-logs.yml%{ endif } "$@"
+  docker compose --env-file "$${env_file}" -f "$${compose_file}" -f /etc/terrahorse/compose.storefront-logs.yml "$@"
 }
 
 reconcile_once() {
@@ -86,7 +78,7 @@ reconcile_once() {
   deployment_key="$(printf '%s' "$${deployment_id}" | tr '/:@' '___')"
   candidate="$${release_dir}/$${release_id}--$${deployment_key}"
   if [ -f "$${candidate}/.installed" ]; then
-    write_status succeeded "$${release_image}" "$${deployment_id}" "%{ if storefront_deployer == "kamal" }Backend release%{ else }Release%{ endif } is already active"
+    write_status succeeded "$${release_image}" "$${deployment_id}" "Release is already active"
     return 0
   fi
   if [ -f "$${candidate}/.rejected" ]; then
@@ -131,11 +123,7 @@ reconcile_once() {
 
   ensure_ecr_login
   compose_main "$${env_file}" "$${candidate}.tmp/compose.ec2.yml" config >/dev/null
-%{ if storefront_deployer == "kamal" ~}
-  compose_main "$${env_file}" "$${candidate}.tmp/compose.ec2.yml" pull >/dev/null
-%{ else ~}
   docker compose --env-file "$${env_file}" -f "$${candidate}.tmp/compose.ec2.yml" pull >/dev/null
-%{ endif ~}
   docker compose --env-file "$${env_file}" -f "$${candidate}.tmp/compose.ec2.yml" up -d db cache >/dev/null
   database_ready=false
   for attempt in $(seq 1 30); do
@@ -187,17 +175,13 @@ reconcile_once() {
     proxy_ready=true
   fi
   if [ "$${proxy_ready}" = true ]; then
-    systemctl start ${compose_service}
+    systemctl start terrahorse.service
   fi
   healthy=false
   if [ "$${proxy_ready}" = true ]; then
     for attempt in $(seq 1 12); do
-%{ if storefront_deployer == "kamal" ~}
-      if curl -ksSf https://127.0.0.1:8443/graphql/ \
-%{ else ~}
       if curl -fsS http://127.0.0.1:3000/health >/dev/null 2>&1 && \
         curl -ksSf https://127.0.0.1:8443/graphql/ \
-%{ endif ~}
           -H 'Content-Type: application/json' \
           --data '{"query":"{ __typename }"}' >/dev/null 2>&1; then
         healthy=true
@@ -207,7 +191,7 @@ reconcile_once() {
     done
   fi
   if [ "$${healthy}" != true ]; then
-    write_status rolled_back "$${release_image}" "$${deployment_id}" "%{ if storefront_deployer == "kamal" }Backend candidate%{ else }Candidate%{ endif } failed proxy validation or health check; previous release restored"
+    write_status rolled_back "$${release_image}" "$${deployment_id}" "Candidate failed proxy validation or health check; previous release restored"
     if [ -d "$${rollback_dir}" ]; then
       rm -rf "$${app_dir}"
       mv "$${rollback_dir}" "$${app_dir}"
@@ -223,7 +207,7 @@ reconcile_once() {
   fi
   rm -rf "$${rollback_dir}"
   touch "$${candidate}/.installed"
-  write_status succeeded "$${release_image}" "$${deployment_id}" "%{ if storefront_deployer == "kamal" }Backend release%{ else }Release%{ endif } is active"
+  write_status succeeded "$${release_image}" "$${deployment_id}" "Release is active"
 }
 
 reconcile_once_locked() {

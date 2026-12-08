@@ -13,6 +13,7 @@ locals {
 
   github_environment_variables = {
     "aws-dev" = {
+      EC2_DEPLOYER                              = local.ec2_environments["dev"].deployment_mode
       NUXT_PUBLIC_SITE_URL                      = "https://dev.terrahorse.lt"
       NUXT_PUBLIC_I18N_BASE_URL                 = "https://dev.terrahorse.lt"
       NUXT_PUBLIC_PRODUCT_EDITOR_URL            = "https://editor-dev.terrahorse.lt"
@@ -48,6 +49,7 @@ locals {
       AWS_DEPLOY_ROLE_ARN                       = aws_iam_role.github-actions-deploy["dev"].arn
     }
     "aws-prod" = {
+      EC2_DEPLOYER                           = local.ec2_environments["prod"].deployment_mode
       NUXT_PUBLIC_SITE_URL                   = "https://terrahorse.lt"
       NUXT_PUBLIC_I18N_BASE_URL              = "https://terrahorse.lt"
       SALEOR_API_URL                         = "https://api:8443/graphql/"

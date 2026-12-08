@@ -1,7 +1,7 @@
 locals {
   compose_storefront_environments = {
     for environment, config in local.ec2_environments : environment => config
-    if config.storefront_deployer == "compose"
+    if config.deployment_mode == "compose"
   }
 
   storefront_log_files = {

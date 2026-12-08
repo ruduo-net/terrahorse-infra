@@ -1,28 +1,69 @@
 <% require "json"; settings = JSON.parse(File.read(ENV.fetch("STOREFRONT_SETTINGS"))) %>
 service: <%= settings.fetch("service").inspect %>
 image: <%= settings.fetch("repository").inspect %>
-logging:
-  driver: awslogs
+x-operator-options: &operator-options
+  memory: 768m
+  cpus: 1.0
+  pids-limit: 128
+  init: true
+  network: terrahorse-operator
+  read-only: true
+  tmpfs: /tmp:size=16m,mode=1777,nosuid,nodev,noexec
+  cap-drop: ALL
+  security-opt: no-new-privileges
+x-operator-logging: &operator-logging
+  driver: json-file
   options:
-    awslogs-group: <%= settings.fetch("log_group").inspect %>
-    awslogs-region: <%= settings.fetch("region").inspect %>
-    awslogs-create-group: "false"
-    mode: non-blocking
-    max-buffer-size: 4m
+    max-size: 32m
+    max-file: "3"
 servers:
   web:
-    hosts:
-      - localhost
+    hosts: [localhost]
+    logging:
+      driver: awslogs
+      options:
+        awslogs-group: <%= settings.fetch("log_group").inspect %>
+        awslogs-region: <%= settings.fetch("region").inspect %>
+        awslogs-create-group: "false"
+        mode: non-blocking
+        max-buffer-size: 4m
     options:
       memory: 512m
       cpus: 1.0
       init: true
-      network: terrahorse-ec2_default
+      network: terrahorse-backend
       env-file: <%= settings.fetch("env_file").inspect %>
+      volume: /run/terrahorse-invoice:/run/terrahorse-invoice:ro
       read-only: true
       tmpfs: /tmp:size=16m,mode=1777,nosuid,nodev,noexec
       cap-drop: ALL
       security-opt: no-new-privileges
+<% if settings["editor_host"] %>
+  editor:
+    hosts: [localhost]
+    proxy:
+      host: <%= settings.fetch("editor_host").inspect %>
+    logging: *operator-logging
+    options:
+      <<: *operator-options
+      env-file: /run/terrahorse-kamal/editor.env
+    env:
+      clear:
+        TERRAHORSE_RUNTIME_ROLE: product-editor
+<% end %>
+<% if settings.fetch("shipment_enabled") %>
+  shipment:
+    hosts: [localhost]
+    proxy:
+      host: shipment.kamal
+    logging: *operator-logging
+    options:
+      <<: *operator-options
+      env-file: /run/terrahorse-kamal/shipment.env
+    env:
+      clear:
+        TERRAHORSE_RUNTIME_ROLE: shipment-operator
+<% end %>
 registry:
   server: <%= settings.fetch("registry").inspect %>
   username: AWS
@@ -39,23 +80,104 @@ proxy:
   run:
     http_port: 3000
     https_port: 18443
-    bind_ips:
-      - 127.0.0.1
+    bind_ips: [127.0.0.1]
     options:
       memory: 32m
       cpus: 0.15
 volumes:
   - /opt/terrahorse/data/tls/api.crt:/run/terrahorse-tls/api.crt:ro
-  - /run/terrahorse-invoice:/run/terrahorse-invoice:ro
-builder:
-  arch: arm64
 env:
   clear:
     NODE_ENV: production
     NUXT_PUBLIC_ENVIRONMENT: <%= settings.fetch("runtime_environment").inspect %>
     NODE_USE_SYSTEM_CA: "1"
     NODE_EXTRA_CA_CERTS: /run/terrahorse-tls/api.crt
-    APP_VERSION: <%= ENV.fetch("STOREFRONT_RELEASE").inspect %>
+builder:
+  arch: arm64
+accessories:
+  db:
+    host: localhost
+    image: postgres:19-alpine3.24
+    network: name=terrahorse-backend,alias=db
+    options:
+      env-file: /run/terrahorse-kamal/db.env
+    volumes:
+      - /opt/terrahorse/data/postgres:/var/lib/postgresql
+  cache:
+    host: localhost
+    image: valkey/valkey:9.2-alpine3.24
+    network: name=terrahorse-backend,alias=cache
+    cmd: valkey-server --appendonly yes
+    options:
+      network: name=terrahorse-operator,alias=cache
+    volumes:
+      - /opt/terrahorse/data/redis:/data
+  saleor-api:
+    host: localhost
+    image: ghcr.io/saleor/saleor:3.23
+    network: name=terrahorse-backend,alias=api
+    port: 127.0.0.1:8443:8443
+    labels:
+      lt.terrahorse.service: saleor-api
+    cmd: >-
+      uvicorn saleor.asgi:application --host=0.0.0.0 --port=8443 --workers=2
+      --lifespan=auto --ws=none --no-server-header --no-access-log
+      --timeout-keep-alive=35 --timeout-graceful-shutdown=30 --limit-max-requests=10000
+      --ssl-certfile=/run/terrahorse-tls/api.crt --ssl-keyfile=/run/terrahorse-tls/api.key
+    options:
+      network: name=terrahorse-operator,alias=api
+      env-file: /run/terrahorse-kamal/saleor.env
+      env: RSA_PRIVATE_KEY
+    volumes:
+      - /opt/terrahorse/data/media:/app/media
+      - /opt/terrahorse/data/tls:/run/terrahorse-tls:ro
+  saleor-worker:
+    host: localhost
+    image: ghcr.io/saleor/saleor:3.23
+    network: terrahorse-backend
+    cmd: celery -A saleor --app=saleor.celeryconf:app worker --loglevel=info -B
+    options:
+      env-file: /run/terrahorse-kamal/saleor.env
+      env: RSA_PRIVATE_KEY
+    volumes:
+      - /opt/terrahorse/data/media:/app/media
+  dashboard:
+    host: localhost
+    image: ghcr.io/saleor/saleor-dashboard:3.23
+    network: terrahorse-backend
+    port: 127.0.0.1:9000:80
+    options:
+      env-file: /run/terrahorse-kamal/dashboard.env
+  origins:
+    host: localhost
+    image: nginx:1.31-alpine3.24
+    cmd: -c /etc/terrahorse-origins.conf -g 'daemon off;'
+    options:
+      entrypoint: nginx
+      user: "101:101"
+      read-only: true
+      cap-drop: ALL
+      security-opt: no-new-privileges
+      tmpfs: /tmp:size=16m,mode=1777,nosuid,nodev,noexec
+      publish:
+        - 127.0.0.1:8080:8080
+<% if settings["editor_host"] %>
+        - 127.0.0.1:3100:3100
+<% end %>
+<% if settings.fetch("shipment_enabled") %>
+        - 127.0.0.1:3200:3200
+        - 127.0.0.1:3210:3210
+<% end %>
+    volumes:
+      - /etc/terrahorse/kamal/origins.conf:/etc/terrahorse-origins.conf:ro
+      - /opt/terrahorse/data/media:/usr/share/nginx/html/media:ro
+  tunnel:
+    host: localhost
+    image: cloudflare/cloudflared:2026.12.0
+    network: host
+    cmd: tunnel --no-autoupdate --protocol http2 run
+    options:
+      env-file: /run/terrahorse-kamal/tunnel.env
 retain_containers: 2
 deploy_timeout: 35
 drain_timeout: 10
