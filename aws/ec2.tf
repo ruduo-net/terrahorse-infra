@@ -77,15 +77,48 @@ resource "aws_ebs_volume" "data" {
 }
 
 locals {
-  ec2_reconcilers = {
-    # Product Editor lifecycle code stays out of the production reconciler.
-    for environment, config in local.ec2_environments : environment => templatefile(
-      environment == "dev" ? "${path.module}/cloud_init/terrahorse-reconcile-product-editor.sh.tftpl" : "${path.module}/cloud_init/terrahorse-reconcile.sh.tftpl",
-      {
-        environment           = environment
-        dashboard_admin_email = config.dashboard_admin_email
+  storefront_compose_service = {
+    kamal   = "terrahorse-backend.service"
+    compose = "terrahorse.service"
+  }
+
+  kamal_storefront_settings = {
+    for environment, config in local.ec2_environments : environment => {
+      region              = data.aws_region.current.region
+      parameter_prefix    = "/${local.account_name}/${environment}/ec2"
+      role_prefix         = "arn:aws:sts::${data.aws_caller_identity.current.account_id}:assumed-role/${aws_iam_role.ec2[environment].name}/"
+      env_file            = "/run/terrahorse-storefront/web.env"
+      registry            = split("/", aws_ecr_repository.terrahorse.repository_url)[0]
+      repository          = aws_ecr_repository.terrahorse.name
+      service             = "${local.account_name}-${environment}-storefront"
+      tag_prefix          = "${environment}-storefront"
+      log_group           = aws_cloudwatch_log_group.storefront[environment].name
+      host                = local.cloudflare_tunnel_hostnames[environment]
+      runtime_environment = config.storefront_runtime_environment
+      endpoints = {
+        for name in [
+          "NUXT_PUBLIC_SITE_URL",
+          "PAYMENT_CALLBACK_ORIGIN",
+          "SALEOR_API_URL",
+          "MONTONIO_PAYMENTS_API_URL",
+          "MONTONIO_SHIPPING_API_URL",
+        ] : name => local.github_environment_variables["aws-${environment}"][name]
       }
-    )
+      extra_env_keys = [
+        for name in ["NUXT_PUBLIC_PRODUCT_EDITOR_URL", "INVOICE_S3_BUCKET"] : name
+        if contains(keys(local.github_environment_variables["aws-${environment}"]), name)
+      ]
+    } if config.storefront_deployer == "kamal"
+  }
+
+  ec2_reconcilers = {
+    for environment, config in local.ec2_environments : environment => templatefile("${path.module}/cloud_init/${config.reconciler_template}", {
+      environment           = environment
+      dashboard_admin_email = config.dashboard_admin_email
+      runtime_environment   = config.storefront_runtime_environment
+      storefront_deployer   = config.storefront_deployer
+      compose_service       = local.storefront_compose_service[config.storefront_deployer]
+    })
   }
 
   ec2_cloud_init = {
@@ -102,7 +135,9 @@ locals {
           owner       = "root:root"
           permissions = "0755"
           content = templatefile("${path.module}/cloud_init/bootstrap.sh.tftpl", {
-            data_volume_id = aws_ebs_volume.data[environment].id
+            data_volume_id         = aws_ebs_volume.data[environment].id
+            initialize_data_volume = config.initialize_data_volume
+            compose_service        = local.storefront_compose_service[config.storefront_deployer]
           })
         },
         {
@@ -112,12 +147,13 @@ locals {
           content     = local.ec2_reconcilers[environment]
         },
         {
-          path        = "/etc/systemd/system/terrahorse.service"
+          path        = "/etc/systemd/system/${local.storefront_compose_service[config.storefront_deployer]}"
           owner       = "root:root"
           permissions = "0644"
-          content = templatefile("${path.module}/cloud_init/terrahorse.service.tftpl", {
-            compose_file = config.compose_file
-          })
+          content = templatefile(
+            "${path.module}/cloud_init/${local.storefront_compose_service[config.storefront_deployer]}.tftpl",
+            { compose_file = config.compose_file }
+          )
         },
         {
           path        = "/etc/systemd/system/terrahorse-reconciler.service"
@@ -125,7 +161,49 @@ locals {
           permissions = "0644"
           content     = file("${path.module}/cloud_init/terrahorse-reconciler.service")
         }
-        ], local.storefront_log_files[environment], environment == "dev" ? [
+        ], config.storefront_deployer == "kamal" ? concat([
+          for entry in [
+            {
+              path   = "/etc/terrahorse/compose.backend.yml"
+              source = "cloud_init/compose.backend.yml"
+            },
+            {
+              path   = "/etc/terrahorse/kamal/storefront.yml"
+              source = "../kamal/storefront.yml"
+            },
+            {
+              path   = "/etc/terrahorse/kamal/local.rb"
+              source = "../kamal/local.rb"
+            },
+            {
+              path        = "/var/lib/terrahorse-kamal/.kamal/secrets"
+              source      = "../.kamal/secrets"
+              permissions = "0600"
+            },
+            {
+              path        = "/usr/local/sbin/terrahorse-deploy-storefront"
+              source      = "../scripts/deploy-storefront.sh"
+              permissions = "0755"
+            },
+            {
+              path        = "/usr/local/sbin/terrahorse-render-storefront-env"
+              source      = "../scripts/render-storefront-env.sh"
+              permissions = "0755"
+            },
+            ] : {
+            path        = entry.path
+            owner       = "root:root"
+            permissions = try(entry.permissions, "0644")
+            content     = file("${path.module}/${entry.source}")
+          }
+          ], [
+          {
+            path        = "/etc/terrahorse/kamal/storefront.json"
+            owner       = "root:root"
+            permissions = "0644"
+            content     = jsonencode(local.kamal_storefront_settings[environment])
+          }
+        ]) : local.storefront_log_files[environment], config.enable_shipment_operator ? [
         {
           path        = "/usr/local/sbin/terrahorse-reconcile-shipment-dev"
           owner       = "root:root"
@@ -145,9 +223,11 @@ locals {
           content     = file("${path.module}/cloud_init/terrahorse-shipment-operator.timer")
         }
       ] : [])
-      runcmd = concat([
+      runcmd = concat(config.mask_sshd ? [
+        ["systemctl", "mask", "--now", "sshd.service"],
+        ] : [], [
         ["/usr/local/sbin/terrahorse-bootstrap"]
-      ], environment == "dev" ? [["systemctl", "enable", "--now", "terrahorse-shipment-operator.timer"]] : [])
+      ], config.enable_shipment_operator ? [["systemctl", "enable", "--now", "terrahorse-shipment-operator.timer"]] : [])
       swap = {
         filename = "/swapfile"
         size     = 1073741824
@@ -167,7 +247,7 @@ resource "aws_launch_template" "ec2" {
   }
 
   dynamic "metadata_options" {
-    for_each = each.key == "dev" ? [true] : []
+    for_each = each.value.require_imdsv2 ? [true] : []
 
     content {
       http_endpoint               = "enabled"
@@ -225,12 +305,12 @@ resource "aws_autoscaling_group" "ec2" {
 
   launch_template {
     id = aws_launch_template.ec2[each.key].id
-    # Dev bootstrap updates configure future hosts without replacing the current one.
-    version = each.key == "dev" ? "$Latest" : tostring(aws_launch_template.ec2[each.key].latest_version)
+    # With refresh disabled, future instances still use the latest launch template.
+    version = each.value.refresh_on_launch_template_change ? tostring(aws_launch_template.ec2[each.key].latest_version) : "$Latest"
   }
 
   dynamic "instance_refresh" {
-    for_each = each.key == "dev" ? [] : [true]
+    for_each = each.value.refresh_on_launch_template_change ? [true] : []
     content {
       strategy = "Rolling"
 
