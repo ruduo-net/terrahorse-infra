@@ -5,12 +5,6 @@ set -a
 set +a
 
 dnf install -y awscli-2 docker jq openssl util-linux xfsprogs
-%{ if deployment_mode == "compose" ~}
-install -d -m 0755 /usr/local/lib/docker/cli-plugins
-curl -fsSL https://github.com/docker/compose/releases/latest/download/docker-compose-linux-aarch64 \
-  -o /usr/local/lib/docker/cli-plugins/docker-compose
-chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
-%{ endif ~}
 
 log() {
   echo "$(date --iso-8601=seconds) [terrahorse-bootstrap] $*"
@@ -24,7 +18,7 @@ sysctl -w net.core.rmem_default=7500000
 systemctl enable docker
 usermod -aG docker ec2-user
 
-mkdir -p /opt/terrahorse/app /opt/terrahorse/data
+mkdir -p /opt/terrahorse/data
 
 metadata_token=$(curl -fsS -X PUT \
   -H "X-aws-ec2-metadata-token-ttl-seconds: 21600" \
@@ -106,29 +100,12 @@ mkdir -p \
   /opt/terrahorse/data/redis \
   /opt/terrahorse/data/tls
 
-%{ if !initialize_data_volume ~}
-# Preserve owners on the attached data volume when replacing the instance.
-chown ec2-user:ec2-user /opt/terrahorse /opt/terrahorse/app
-%{ else ~}
-chown -R ec2-user:ec2-user /opt/terrahorse
-%{ endif ~}
 chown 70:70 /opt/terrahorse/data/postgres
 chmod 0700 /opt/terrahorse/data/postgres
 
 systemctl daemon-reload
 systemctl start docker
 
-%{ if deployment_mode == "compose" ~}
-aws_account_id=$(aws sts get-caller-identity --query Account --output text)
-ecr_registry="$${aws_account_id}.dkr.ecr.$${AWS_REGION}.amazonaws.com"
-until aws ecr get-login-password | \
-  docker login --username AWS --password-stdin "$${ecr_registry}"; do
-  sleep 15
-done
-install -d -m 0755 /opt/terrahorse/releases
-systemctl enable terrahorse.service
-systemctl enable --now terrahorse-reconciler.service
-%{ else ~}
 tls=/opt/terrahorse/data/tls
 if [ ! -e "$tls/api.crt" ] && [ ! -e "$tls/api.key" ]; then
   umask 077
@@ -142,4 +119,3 @@ fi
 test -s "$tls/api.key"
 openssl x509 -in "$tls/api.crt" -noout
 log "Kamal host is ready"
-%{ endif ~}

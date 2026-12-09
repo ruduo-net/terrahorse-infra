@@ -30,13 +30,13 @@ data "aws_ecr_lifecycle_policy_document" "terrahorse" {
 
   rule {
     priority    = 2
-    description = "Keep the newest 30 tagged images"
+    description = "Keep the newest 45 tagged images"
 
     selection {
       tag_status       = "tagged"
       tag_pattern_list = ["*"]
       count_type       = "imageCountMoreThan"
-      count_number     = 30
+      count_number     = 45
     }
 
     action {

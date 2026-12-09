@@ -77,38 +77,6 @@ resource "aws_ebs_volume" "data" {
 }
 
 locals {
-  ec2_reconcilers = {
-    for environment, config in local.ec2_environments : environment =>
-    templatefile("${path.module}/cloud_init/terrahorse-reconcile.sh.tftpl", {
-      environment           = environment
-      dashboard_admin_email = config.dashboard_admin_email
-      runtime_environment   = config.storefront_runtime_environment
-    }) if config.deployment_mode == "compose"
-  }
-
-  compose_host_files = {
-    for environment, config in local.ec2_environments : environment => concat([
-      {
-        path        = "/usr/local/sbin/terrahorse-reconcile"
-        owner       = "root:root"
-        permissions = "0755"
-        content     = local.ec2_reconcilers[environment]
-      },
-      {
-        path        = "/etc/systemd/system/terrahorse.service"
-        owner       = "root:root"
-        permissions = "0644"
-        content     = templatefile("${path.module}/cloud_init/terrahorse.service.tftpl", { compose_file = config.compose_file })
-      },
-      {
-        path        = "/etc/systemd/system/terrahorse-reconciler.service"
-        owner       = "root:root"
-        permissions = "0644"
-        content     = file("${path.module}/cloud_init/terrahorse-reconciler.service")
-      }
-    ], local.storefront_log_files[environment]) if config.deployment_mode == "compose"
-  }
-
   ec2_cloud_init = {
     for environment, config in local.ec2_environments : environment => "#cloud-config\n${yamlencode({
       write_files = concat([
@@ -125,13 +93,13 @@ locals {
           content = templatefile("${path.module}/cloud_init/bootstrap.sh.tftpl", {
             data_volume_id         = aws_ebs_volume.data[environment].id
             initialize_data_volume = config.initialize_data_volume
-            deployment_mode        = config.deployment_mode
           })
         }
-      ], config.deployment_mode == "kamal" ? local.kamal_host_files[environment] : local.compose_host_files[environment])
-      runcmd = concat(config.mask_sshd ? [
+      ], local.kamal_host_files[environment])
+      runcmd = [
         ["systemctl", "mask", "--now", "sshd.service"],
-      ] : [], [["/usr/local/sbin/terrahorse-bootstrap"]])
+        ["/usr/local/sbin/terrahorse-bootstrap"],
+      ]
       swap = {
         filename = "/swapfile"
         size     = 1073741824
@@ -150,14 +118,10 @@ resource "aws_launch_template" "ec2" {
     name = aws_iam_instance_profile.ec2[each.key].name
   }
 
-  dynamic "metadata_options" {
-    for_each = each.value.require_imdsv2 ? [true] : []
-
-    content {
-      http_endpoint               = "enabled"
-      http_tokens                 = "required"
-      http_put_response_hop_limit = 1
-    }
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 1
   }
 
   block_device_mappings {

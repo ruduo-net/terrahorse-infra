@@ -2,8 +2,8 @@
 
 Kamal deploys the storefront, Product Editor and shipment as roles of one immutable
 ECR image. Saleor, its worker and Dashboard, PostgreSQL, Valkey, the origin proxy
-and cloudflared are accessories with independent updates. Terraform selects
-the deployment mode and optional roles per environment. Production selects Compose.
+and cloudflared are accessories with independent updates. Both EC2 environments
+use the same host configuration. Terraform selects optional app roles per environment.
 
 ## On the instance
 
@@ -36,17 +36,15 @@ EBS volume holds PostgreSQL, Valkey, media, and the private Saleor TLS certifica
 The origin proxy only joins Kamal's proxy network. Product Editor and shipment
 reach Saleor and Valkey on a separate network with no PostgreSQL attachment.
 
-## Replace the dev host
+## Start a new host
 
-1. Merge the Web dispatcher change that selects Kamal from `EC2_DEPLOYER`. Review
-   the infra plan and apply Terraform manually. Keep deployment runs out of the
-   window between apply and the new host becoming ready.
-2. Replace the dev host and wait for cloud-init to attach and mount the existing EBS
-   volume. Leave the old host stopped during the EBS handoff. The new launch
-   includes Kamal and leaves the legacy reconciler and timer out of user data.
-3. On the new host, boot the accessories in order. Confirm PostgreSQL is ready
-   before starting Saleor. The data volume retains the existing database and
-   Dashboard users.
+Apply Terraform manually and wait for cloud-init to attach and mount the
+environment's EBS volume. When replacing a host, stop the old instance before
+moving the volume. The existing PostgreSQL and Valkey data and Saleor TLS
+certificate stay on that volume.
+
+Boot the accessories in order. The database and tunnel can each be started or
+updated independently. Confirm PostgreSQL is ready before starting Saleor.
 
 ```sh
 sudo kamal accessory boot db
@@ -61,11 +59,20 @@ sudo /usr/local/sbin/terrahorse-deploy release-SHORT_SHA-RUN_ID
 sudo kamal accessory boot tunnel
 ```
 
-4. Verify public storefront health, a real product, Saleor GraphQL, Dashboard,
-   Product Editor, shipment and the shipment asset URL. Run a protected Web release
-   and confirm the SSM result and invoice job. Check that the release left the
-   accessory container IDs unchanged.
-5. After verification, delete the dev `deploy/desired`, `deploy/deployment` and
-   `deploy/status` Parameter Store entries. They were created by the old
-   deployment workflow and reconciler. The production Compose path still uses
-   its own coordination keys.
+Verify public storefront health, a real product, Saleor GraphQL, and Dashboard.
+For environments with Product Editor or shipment enabled, verify those roles
+and the linked shipment asset too. Confirm a subsequent release leaves the
+accessory container IDs unchanged.
+
+## Production activation
+
+Production is configured with zero desired instances and `PROD_DEPLOY_ENABLED=false`.
+Provision the host through a manual Terraform apply when production activation
+is approved. Boot the accessories and migrate Saleor before running the first
+guarded production release.
+
+On a fresh Saleor database, provision the Dashboard administrator and the
+production commerce and catalog apps. The protected production workflow
+requires `SALEOR_CATALOG_APP_TOKEN` in the `aws-prod` GitHub Environment.
+Verify the endpoints and credentials before enabling the release workflow with
+a separate Terraform apply.

@@ -26,11 +26,6 @@ jobs:
           test ! -e scripts/ensure-e2e-saleor.mjs
           test "$(grep '^for name in .*; do$' scripts/run-e2e-storefront.sh)" = \
             'for name in MONTONIO_ACCESS_KEY MONTONIO_SECRET_KEY COMMERCE_EVENT_HMAC_KEY; do'
-          # The product editor is deployed separately and must not block storefront startup.
-          test "$(grep '^  for name in SALEOR_COMMERCE_APP_TOKEN .*; do$' aws/cloud_init/terrahorse-reconcile.sh.tftpl)" = \
-            '  for name in SALEOR_COMMERCE_APP_TOKEN COMMERCE_EVENT_HMAC_KEY MONTONIO_ACCESS_KEY MONTONIO_SECRET_KEY CLOUDFLARED_TUNNEL_TOKEN POSTGRES_PASSWORD SECRET_KEY EMAIL_URL; do'
-          ! grep -Eq 'OPENAI_API_KEY|EDITOR_GITHUB_TOKEN|SALEOR_EDITOR_APP_(ID|TOKEN)|product-editor' \
-            aws/cloud_init/terrahorse-reconcile.sh.tftpl
           ! git grep -nEi 'shared[- ]saleor|SALEOR_E2E_ADMIN_TOKEN' -- ':!.github/workflows/ci.yml'
           GITHUB_REPOSITORY=ruduo-net/terrahorse-web \
             GITHUB_REF=refs/heads/main \
