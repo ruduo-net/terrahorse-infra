@@ -7,17 +7,12 @@ locals {
       root_volume_size_gib              = 20
       data_volume_size_gib              = 2
       data_volume_type                  = "gp3"
-      compose_file                      = "/opt/terrahorse/app/compose.ec2.yml"
-      dashboard_admin_email             = "putinas.piliponis@ruduo.net"
       min_size                          = 1
       desired_capacity                  = 1
       max_size                          = 1
-      deployment_mode                   = "kamal"
       storefront_runtime_environment    = "preview"
       initialize_data_volume            = false
       enable_shipment_operator          = true
-      mask_sshd                         = true
-      require_imdsv2                    = true
       refresh_on_launch_template_change = false
       database_owned_runtime_parameters = toset([
         "SALEOR_CATALOG_APP_TOKEN",
@@ -31,17 +26,12 @@ locals {
       root_volume_size_gib              = 20
       data_volume_size_gib              = 2
       data_volume_type                  = "gp3"
-      compose_file                      = "/opt/terrahorse/app/compose.ec2.yml"
-      dashboard_admin_email             = "putinas.piliponis@ruduo.net"
       min_size                          = 0
       desired_capacity                  = 0
       max_size                          = 1
-      deployment_mode                   = "compose"
       storefront_runtime_environment    = "production"
       initialize_data_volume            = true
       enable_shipment_operator          = false
-      mask_sshd                         = false
-      require_imdsv2                    = false
       refresh_on_launch_template_change = true
       database_owned_runtime_parameters = toset([])
     }

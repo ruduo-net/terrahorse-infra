@@ -27,7 +27,7 @@ locals {
         for name in ["NUXT_PUBLIC_PRODUCT_EDITOR_URL", "INVOICE_S3_BUCKET"] : name
         if contains(keys(local.github_environment_variables["aws-${environment}"]), name)
       ]
-    } if config.deployment_mode == "kamal"
+    }
   }
 
   kamal_host_sources = {

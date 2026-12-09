@@ -67,7 +67,7 @@ data "aws_iam_policy_document" "github-actions" {
   statement {
     sid       = "EcrPush"
     effect    = "Allow"
-    resources = [aws_ecr_repository.terrahorse.arn, aws_ecr_repository.terrahorse-release.arn]
+    resources = [aws_ecr_repository.terrahorse.arn]
 
     actions = [
       "ecr:DescribeImages",
@@ -125,26 +125,11 @@ data "aws_iam_policy_document" "github-actions-deploy" {
     actions   = ["ssm:GetCommandInvocation", "ssm:ListCommandInvocations"]
   }
 
-  dynamic "statement" {
-    for_each = each.value.deployment_mode == "compose" ? [each.key] : []
-
-    content {
-      sid       = "Ec2DeploymentStatus"
-      effect    = "Allow"
-      resources = ["arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter/terrahorse/${statement.value}/ec2/deploy/status"]
-      actions   = ["ssm:GetParameter"]
-    }
-  }
-
-  dynamic "statement" {
-    for_each = each.value.deployment_mode == "kamal" ? [each.key] : []
-
-    content {
-      sid       = "RetiredDeploymentParameters"
-      effect    = "Deny"
-      resources = ["arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter/terrahorse/${statement.value}/ec2/deploy/*"]
-      actions   = ["ssm:PutParameter"]
-    }
+  statement {
+    sid       = "RetiredDeploymentParameters"
+    effect    = "Deny"
+    resources = ["arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter/terrahorse/${each.key}/ec2/deploy/*"]
+    actions   = ["ssm:PutParameter"]
   }
 
   dynamic "statement" {
