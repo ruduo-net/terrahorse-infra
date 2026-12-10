@@ -5,16 +5,20 @@ ECR image. Saleor, its worker and Dashboard, PostgreSQL, Valkey, the origin prox
 and cloudflared are accessories with independent updates. Both EC2 environments
 use the same host configuration. Terraform selects optional app roles per environment.
 
-## Dev storefront HSTS trial
+## Storefront HSTS trial
 
-The Cloudflare rule sets `Strict-Transport-Security: max-age=300` on HTTPS
-responses for `dev.terrahorse.lt`. Each response renews the browser policy for
+Cloudflare sets `Strict-Transport-Security: max-age=300` on HTTPS
+responses for `dev.terrahorse.lt` and `terrahorse.lt`. Each rule matches one
+exact hostname. An HTTPS response renews the browser policy for that host for
 five minutes.
 
 Before the first apply, check the zone's `http_response_headers_transform`
 entry point. If it already exists, preserve its rules and their order when
-importing it into `cloudflare_ruleset.response_headers`. To end the trial,
-remove the trial rule and allow five minutes for cached policies to expire.
+importing it into `cloudflare_ruleset.response_headers`. After applying, check
+each hostname's public HTTPS response for a single
+`Strict-Transport-Security: max-age=300` header. To end the trial on one host,
+remove its environment from the rule list and allow five minutes for cached
+policies to expire.
 
 ## Product preview framing
 
