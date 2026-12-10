@@ -12,10 +12,12 @@ responses for `dev.terrahorse.lt` and `terrahorse.lt`. Each rule matches one
 exact hostname. An HTTPS response renews the browser policy for that host for
 five minutes.
 
-Before the first apply, check the zone's `http_response_headers_transform`
-entry point. If it already exists, preserve its rules and their order when
-importing it into `cloudflare_ruleset.response_headers`. After applying, check
-each hostname's public HTTPS response for a single
+Terraform imports the zone's existing `http_response_headers_transform` ruleset.
+On first adoption, review a full plan. It should import the existing ruleset,
+keep the E2E `X-Robots-Tag: noindex, nofollow` rule first with its existing
+reference, and append the two storefront HSTS rules.
+
+After applying, check each hostname's public HTTPS response for a single
 `Strict-Transport-Security: max-age=300` header. To end the trial on one host,
 remove its environment from the rule list and allow five minutes for cached
 policies to expire.
