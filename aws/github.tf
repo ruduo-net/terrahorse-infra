@@ -2,6 +2,52 @@ provider "github" {
   owner = local.github_owner
 }
 
+locals {
+  github_repositories = toset([local.github_repository, local.github_infrastructure_repository])
+}
+
+import {
+  for_each = local.github_repositories
+  to       = github_repository.terrahorse[each.key]
+  id       = each.key
+}
+
+resource "github_repository" "terrahorse" {
+  for_each = local.github_repositories
+
+  name                   = each.key
+  delete_branch_on_merge = true
+
+  lifecycle {
+    prevent_destroy = true
+
+    # These settings are managed in GitHub. Keep their live values when
+    # reconciling branch cleanup, including settings with provider defaults.
+    ignore_changes = [
+      allow_auto_merge,
+      allow_merge_commit,
+      allow_rebase_merge,
+      allow_squash_merge,
+      allow_update_branch,
+      archived,
+      description,
+      has_discussions,
+      has_downloads,
+      has_issues,
+      has_projects,
+      has_wiki,
+      homepage_url,
+      is_template,
+      merge_commit_message,
+      merge_commit_title,
+      pages,
+      squash_merge_commit_message,
+      squash_merge_commit_title,
+      template,
+    ]
+  }
+}
+
 resource "github_repository_environment" "terrahorse-web" {
   for_each = local.github_environments
 
