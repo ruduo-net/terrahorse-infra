@@ -76,14 +76,14 @@ resource "cloudflare_ruleset" "response_headers" {
     [
       for environment in ["dev", "prod"] : {
         ref         = "${environment}_storefront_hsts_trial"
-        description = "Five-minute HSTS trial for the ${environment} storefront"
+        description = "HSTS for the ${environment} storefront"
         expression  = "(ssl and http.host eq \"${local.cloudflare_tunnel_hostnames[environment]}\")"
         action      = "rewrite"
         action_parameters = {
           headers = {
             "Strict-Transport-Security" = {
               operation = "set"
-              value     = "max-age=300"
+              value     = "max-age=2592000"
             }
           }
         }

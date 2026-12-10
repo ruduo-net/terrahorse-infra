@@ -7,10 +7,10 @@ use the same host configuration. Terraform selects optional app roles per enviro
 
 ## Storefront HSTS trial
 
-Cloudflare sets `Strict-Transport-Security: max-age=300` on HTTPS
+Cloudflare sets `Strict-Transport-Security: max-age=2592000` on HTTPS
 responses for `dev.terrahorse.lt` and `terrahorse.lt`. Each rule matches one
 exact hostname. An HTTPS response renews the browser policy for that host for
-five minutes.
+30 days.
 
 Terraform imports the zone's existing `http_response_headers_transform` ruleset.
 On first adoption, review a full plan. It should import the existing ruleset,
@@ -18,9 +18,10 @@ keep the E2E `X-Robots-Tag: noindex, nofollow` rule first with its existing
 reference, and append the two storefront HSTS rules.
 
 After applying, check each hostname's public HTTPS response for a single
-`Strict-Transport-Security: max-age=300` header. To end the trial on one host,
-remove its environment from the rule list and allow five minutes for cached
-policies to expire.
+`Strict-Transport-Security: max-age=2592000` header. To end the trial on one host,
+serve `max-age=0` over HTTPS to clear the policy for returning browsers.
+If the header is removed, an existing policy expires 30 days after the browser
+last received the 30-day header.
 
 ## Product preview framing
 
