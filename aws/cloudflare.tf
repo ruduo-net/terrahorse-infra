@@ -45,6 +45,28 @@ resource "cloudflare_zone_setting" "brotli" {
   value      = "on"
 }
 
+resource "cloudflare_ruleset" "response_headers" {
+  zone_id = data.cloudflare_zone.terrahorse.id
+  name    = "TerraHorse response headers"
+  kind    = "zone"
+  phase   = "http_response_headers_transform"
+
+  rules = [{
+    ref         = "dev_storefront_hsts_trial"
+    description = "Five-minute HSTS trial for the dev storefront"
+    expression  = "(ssl and http.host eq \"${local.cloudflare_tunnel_hostnames.dev}\")"
+    action      = "rewrite"
+    action_parameters = {
+      headers = {
+        "Strict-Transport-Security" = {
+          operation = "set"
+          value     = "max-age=300"
+        }
+      }
+    }
+  }]
+}
+
 resource "random_password" "cloudflare-tunnel-secret" {
   for_each = local.cloudflare_tunnels
 

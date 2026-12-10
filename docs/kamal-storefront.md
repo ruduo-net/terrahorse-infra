@@ -5,6 +5,29 @@ ECR image. Saleor, its worker and Dashboard, PostgreSQL, Valkey, the origin prox
 and cloudflared are accessories with independent updates. Both EC2 environments
 use the same host configuration. Terraform selects optional app roles per environment.
 
+## Dev storefront HSTS trial
+
+The Cloudflare rule sets `Strict-Transport-Security: max-age=300` on HTTPS
+responses for `dev.terrahorse.lt`. Each response renews the browser policy for
+five minutes.
+
+Before the first apply, check the zone's `http_response_headers_transform`
+entry point. If it already exists, preserve its rules and their order when
+importing it into `cloudflare_ruleset.response_headers`. To end the trial,
+remove the trial rule and allow five minutes for cached policies to expire.
+
+## Product preview framing
+
+Storefronts with a Product Editor receive its URL and the Saleor Dashboard URL
+from the environment's SSM configuration. The preview is nested inside both
+origins. New instances receive the keys in their Kamal settings at bootstrap.
+
+The existing dev host keeps its settings across launch template updates. Before
+deploying a storefront release that enforces framing, add `SALEOR_DASHBOARD_URL`
+to `extra_env_keys` in `/etc/terrahorse/kamal/storefront.json` on that host.
+The normal deploy renders the environment file before starting the new container.
+Verify the product preview from inside the Dashboard after the release.
+
 ## On the instance
 
 Connect through Systems Manager and use the pinned upstream CLI from the host.
