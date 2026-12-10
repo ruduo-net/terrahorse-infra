@@ -45,28 +45,51 @@ resource "cloudflare_zone_setting" "brotli" {
   value      = "on"
 }
 
+import {
+  to = cloudflare_ruleset.response_headers
+  id = "zones/${data.cloudflare_zone.terrahorse.id}/8dcc7b52fd9943e4943fdf3a9551b9b9"
+}
+
 resource "cloudflare_ruleset" "response_headers" {
   zone_id = data.cloudflare_zone.terrahorse.id
-  name    = "TerraHorse response headers"
+  name    = "default"
   kind    = "zone"
   phase   = "http_response_headers_transform"
 
-  rules = [
-    for environment in ["dev", "prod"] : {
-      ref         = "${environment}_storefront_hsts_trial"
-      description = "Five-minute HSTS trial for the ${environment} storefront"
-      expression  = "(ssl and http.host eq \"${local.cloudflare_tunnel_hostnames[environment]}\")"
+  rules = concat(
+    [{
+      # Preserve the existing E2E rule and its Cloudflare-assigned reference.
+      ref         = "6c34387a48e74f6882cc9f52d4bff7e2"
+      description = "TerraHorse E2E — Prevent indexing"
+      enabled     = true
+      expression  = "(http.host wildcard r\"e2e.terrahorse.lt\")"
       action      = "rewrite"
       action_parameters = {
         headers = {
-          "Strict-Transport-Security" = {
+          "X-Robots-Tag" = {
             operation = "set"
-            value     = "max-age=300"
+            value     = "noindex, nofollow"
           }
         }
       }
-    }
-  ]
+    }],
+    [
+      for environment in ["dev", "prod"] : {
+        ref         = "${environment}_storefront_hsts_trial"
+        description = "Five-minute HSTS trial for the ${environment} storefront"
+        expression  = "(ssl and http.host eq \"${local.cloudflare_tunnel_hostnames[environment]}\")"
+        action      = "rewrite"
+        action_parameters = {
+          headers = {
+            "Strict-Transport-Security" = {
+              operation = "set"
+              value     = "max-age=300"
+            }
+          }
+        }
+      }
+    ]
+  )
 }
 
 resource "random_password" "cloudflare-tunnel-secret" {
