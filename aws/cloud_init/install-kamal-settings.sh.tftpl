@@ -1,0 +1,35 @@
+set -eu
+# Finish cloud-init before updating files it also installs on new hosts.
+cloud-init status --wait >/dev/null || [ "$?" -eq 2 ]
+identity=$(aws sts get-caller-identity --region '${region}' --query Arn --output text)
+case "$identity" in
+  '${role_prefix}'i-*) ;;
+  *) echo 'Unexpected EC2 role for Kamal settings installation' >&2; exit 1 ;;
+esac
+
+umask 077
+exec 8>/run/terrahorse-deploy.lock
+flock -w 300 8 || { echo 'Kamal deployment still holds the host lock' >&2; exit 1; }
+pending=
+trap '[ -z "$pending" ] || rm -f -- "$pending"' EXIT
+install_file() {
+  path=$1 mode=$2
+  pending=$(mktemp "$path.XXXXXX")
+  cat > "$pending"
+  if [ -f "$path" ] && [ ! -L "$path" ] && \
+     [ "$(stat -c '%u:%g:0%a' "$path")" = "0:0:$mode" ] && \
+     [ "$(sha256sum < "$path")" = "$(sha256sum < "$pending")" ]; then
+    rm -f -- "$pending"
+  else
+    chmod "$mode" "$pending"
+    mv -fT -- "$pending" "$path"
+  fi
+  pending=
+}
+
+%{ for file in files ~}
+install_file '${file.path}' '${file.permissions}' <<'TERRAHORSE_KAMAL_FILE'
+${chomp(file.content)}
+TERRAHORSE_KAMAL_FILE
+%{ endfor ~}
+/usr/local/sbin/terrahorse-sync-kamal-settings

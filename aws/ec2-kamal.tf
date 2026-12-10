@@ -36,33 +36,99 @@ locals {
     "/etc/terrahorse/kamal/origins.conf"               = { file = "kamal/origins.conf" }
     "/etc/terrahorse/kamal/runtime-env.jq"             = { file = "kamal/runtime-env.jq" }
     "/var/lib/terrahorse-kamal/.kamal/secrets"         = { file = ".kamal/secrets", mode = "0600" }
-    "/usr/local/bin/kamal"                             = { file = "scripts/kamal.sh", mode = "0755" }
-    "/usr/local/sbin/terrahorse-deploy"                = { file = "scripts/deploy.sh", mode = "0755" }
     "/usr/local/sbin/terrahorse-render-storefront-env" = { file = "scripts/render-storefront-env.sh", mode = "0755" }
     "/usr/local/sbin/terrahorse-render-kamal-env"      = { file = "scripts/render-kamal-env.sh", mode = "0755" }
   }
 
+  # Both cloud-init and State Manager install the same tools in dependency order.
+  kamal_release_tools = [for tool in [
+    { path = "/usr/local/sbin/terrahorse-sync-kamal-settings", file = "sync-kamal-settings.sh" },
+    { path = "/usr/local/bin/kamal", file = "kamal.sh" },
+    { path = "/usr/local/sbin/terrahorse-deploy", file = "deploy.sh" },
+    ] : {
+    path        = tool.path
+    owner       = "root:root"
+    permissions = "0755"
+    content     = file("${path.module}/../scripts/${tool.file}")
+  }]
+
+  kamal_release_files = {
+    for environment, settings in local.kamal_storefront_settings : environment => concat([{
+      path        = "/etc/terrahorse/kamal/settings-source.json"
+      owner       = "root:root"
+      permissions = "0644"
+      content = "${jsonencode({
+        environment    = environment
+        region         = settings.region
+        role_prefix    = settings.role_prefix
+        parameter_name = aws_ssm_parameter.kamal-storefront-settings[environment].name
+      })}\n"
+    }], local.kamal_release_tools)
+  }
+
   kamal_host_files = {
-    for environment, settings in local.kamal_storefront_settings : environment => concat([
+    for environment, release_files in local.kamal_release_files : environment => concat(release_files, [
       for target_path, source in local.kamal_host_sources : {
         path        = target_path
         owner       = "root:root"
         permissions = try(source.mode, "0644")
         content     = file("${path.module}/../${source.file}")
       }
-      ], [
-      {
-        path        = "/etc/terrahorse/kamal/storefront.json"
-        owner       = "root:root"
-        permissions = "0644"
-        content     = jsonencode(settings)
-      },
-      {
+      ], [{
         path        = "/etc/systemd/system/docker.service.d/terrahorse-data.conf"
         owner       = "root:root"
         permissions = "0644"
         content     = "[Unit]\nRequiresMountsFor=/opt/terrahorse/data\n"
+    }])
+  }
+}
+
+resource "aws_ssm_parameter" "kamal-storefront-settings" {
+  for_each = local.kamal_storefront_settings
+
+  name  = "/${local.account_name}/${each.key}/kamal/storefront-settings"
+  type  = "String"
+  value = jsonencode(each.value)
+
+  tags = { Environment = each.key }
+}
+
+resource "aws_ssm_document" "kamal-storefront-settings" {
+  for_each = local.kamal_storefront_settings
+
+  name            = "${local.account_name}-${each.key}-kamal-settings"
+  document_type   = "Command"
+  document_format = "JSON"
+  target_type     = "/AWS::EC2::Instance"
+
+  content = jsonencode({
+    schemaVersion = "2.2"
+    description   = "Install the Kamal release tools and reconcile storefront settings"
+    mainSteps = [{
+      action       = "aws:runShellScript"
+      name         = "installKamalSettings"
+      precondition = { StringEquals = ["platformType", "Linux"] }
+      inputs = {
+        timeoutSeconds = "3600"
+        runCommand = [templatefile("${path.module}/cloud_init/install-kamal-settings.sh.tftpl", {
+          region      = each.value.region
+          role_prefix = each.value.role_prefix
+          files       = local.kamal_release_files[each.key]
+        })]
       }
-    ])
+    }]
+  })
+}
+
+resource "aws_ssm_association" "kamal-storefront-settings" {
+  for_each = local.ec2_environments
+
+  association_name = aws_ssm_document.kamal-storefront-settings[each.key].name
+  name             = aws_ssm_document.kamal-storefront-settings[each.key].name
+  document_version = aws_ssm_document.kamal-storefront-settings[each.key].latest_version
+
+  targets {
+    key    = "tag:Name"
+    values = [each.value.name]
   }
 }

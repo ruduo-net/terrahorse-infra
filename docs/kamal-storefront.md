@@ -26,14 +26,27 @@ last received the 30-day header.
 ## Product preview framing
 
 Storefronts with a Product Editor receive its URL and the Saleor Dashboard URL
-from the environment's SSM configuration. The preview is nested inside both
-origins. New instances receive the keys in their Kamal settings at bootstrap.
+from the environment's SSM configuration. The preview loads inside both origins.
+Verify it from the Dashboard after deploying a framing change.
 
-The existing dev host keeps its settings across launch template updates. Before
-deploying a storefront release that enforces framing, add `SALEOR_DASHBOARD_URL`
-to `extra_env_keys` in `/etc/terrahorse/kamal/storefront.json` on that host.
-The normal deploy renders the environment file before starting the new container.
-Verify the product preview from inside the Dashboard after the release.
+## Host settings updates
+
+Terraform publishes the public storefront settings in the SSM String parameter
+`/terrahorse/<environment>/kamal/storefront-settings`. Cloud-init installs the
+release tools on new hosts. An environment-specific Systems Manager State
+Manager association installs the same tools on existing hosts. After the first
+apply, check that the association succeeded for each running host.
+
+A release fetches the settings under the deployment lock before selecting its
+image tag or rendering container environment files. The host checks its instance
+role and the parameter's environment and validates the settings before replacing
+`/etc/terrahorse/kamal/storefront.json` atomically. An unchanged file keeps its
+inode. A fetch or validation failure stops the release and preserves the previous
+file. Credentials continue to use their existing protected parameters.
+
+To change the public settings, update Terraform and apply it. The next deployment
+picks up the new values. To roll back a settings change, restore the previous
+Terraform values, apply and deploy again.
 
 ## On the instance
 

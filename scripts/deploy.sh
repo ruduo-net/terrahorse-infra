@@ -5,12 +5,10 @@ settings=/etc/terrahorse/kamal/storefront.json
 version=${1:?expected a release version}
 fail() { printf 'TerraHorse release: %s\n' "$1" >&2; exit 1; }
 
-[[ "$version" =~ ^release-[a-f0-9]{7}-[0-9]+$ ]] || fail 'invalid release version'
-tag_prefix=$(jq -er '.tag_prefix' "$settings")
+/usr/local/bin/kamal deploy-release "$version"
+
 host=$(jq -er '.host' "$settings")
 editor=$(jq -r '.editor_host // empty' "$settings")
-
-/usr/local/bin/kamal deploy --skip-push --version "$tag_prefix-${version#release-}"
 
 verify_health() {
   local host=$1 port=$2 service=$3 response

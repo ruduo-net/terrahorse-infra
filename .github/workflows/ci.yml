@@ -10,12 +10,13 @@ jobs:
       - run: |
           for file in scripts/*.sh; do
             case "$file" in
-              scripts/deploy.sh|scripts/kamal.sh|scripts/render-kamal-env.sh) bash -n "$file" ;;
+              scripts/deploy.sh|scripts/kamal.sh|scripts/render-kamal-env.sh|scripts/sync-kamal-settings.sh) bash -n "$file" ;;
               *) sh -n "$file" ;;
             esac
           done
           for file in scripts/*.mjs; do node --check "$file"; done
           python3 -c 'import ast, pathlib; ast.parse(pathlib.Path("scripts/saleor-e2e.py").read_text())'
+          sudo python3 scripts/sync-kamal-settings.test.py
           python3 scripts/start-pr-runner.test.py
           sh -n aws/invoice/install-dev-credentials.sh.tftpl
           bash -n aws/invoice/refresh-dev-credentials.sh

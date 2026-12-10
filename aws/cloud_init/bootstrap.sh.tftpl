@@ -118,4 +118,5 @@ if [ ! -e "$tls/api.crt" ] && [ ! -e "$tls/api.key" ]; then
 fi
 test -s "$tls/api.key"
 openssl x509 -in "$tls/api.crt" -noout
+/usr/local/sbin/terrahorse-sync-kamal-settings
 log "Kamal host is ready"
