@@ -5,6 +5,13 @@ ECR image. Saleor, its worker and Dashboard, PostgreSQL, Valkey, the origin prox
 and cloudflared are accessories with independent updates. Both EC2 environments
 use the same host configuration. Terraform selects optional app roles per environment.
 
+The HTTPS origin for each shop comes from its storefront hostname in
+`aws/cloudflare.tf`. Terraform uses that origin for localized links, Saleor's
+storefront URL and Montonio payment callbacks. Set `PAYMENT_CALLBACK_ORIGIN`
+in the environment's configuration only when notifications must go to a different
+public HTTPS origin. If you change that origin, update the existing host's pinned
+endpoint before deploying with the new setting.
+
 ## Storefront HSTS trial
 
 Cloudflare sets `Strict-Transport-Security: max-age=2592000` on HTTPS
