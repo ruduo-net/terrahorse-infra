@@ -14,8 +14,8 @@ endpoint before deploying with the new setting.
 
 Kamal reads non-secret runtime settings from `/terrahorse/<environment>/ec2/config`
 in AWS Systems Manager Parameter Store. GitHub Actions receives the settings
-it uses to deploy and verify a release. Add host-only settings to
-`deployment_environment_config` in `aws/ec2-parameters.tf`.
+it uses to deploy and verify a release. The base settings and optional editor
+settings are in `aws/ec2-parameters.tf`.
 
 ## Storefront HSTS trial
 
@@ -118,3 +118,25 @@ production commerce and catalog apps. The protected production workflow
 requires `SALEOR_CATALOG_APP_TOKEN` in the `aws-prod` GitHub Environment.
 Verify the endpoints and credentials before enabling the release workflow with
 a separate Terraform apply.
+
+### Product Editor
+
+Before the first app deploy, provision production credentials as SSM
+`SecureString` parameters under `/terrahorse/prod/ec2/`. The editor reads
+`EDITOR_GITHUB_TOKEN` and `OPENAI_API_KEY` there. The GitHub token is scoped
+to the storefront repository. The production workflow does not copy either key
+from GitHub. See the [editor credential permissions](https://github.com/ruduo-net/terrahorse-web/blob/main/docs/product-editor.md#configuration).
+
+After the app and tunnel are running, check `https://editor.terrahorse.lt/health`
+for `service: product-editor` and the storefront release version. A production
+Saleor administrator then installs
+`https://editor.terrahorse.lt/api/product-editor/manifest` in
+`https://dashboard.terrahorse.lt`. This creates a separate installation in
+production Valkey. Sign in as a staff member with product and translation
+management permissions, open **Extensions → TerraHorse Product Editor**, and
+confirm that a product preview loads from `https://terrahorse.lt`.
+
+Production catalog promotion is manual. The current editor clears a reviewed
+draft after the dev catalog sync succeeds. To confirm that customers see the
+change, verify the product on the production storefront after the guarded
+production release.

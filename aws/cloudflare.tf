@@ -15,7 +15,8 @@ locals {
   }
 
   cloudflare_editor_hostnames = {
-    dev = "editor-dev.terrahorse.lt"
+    dev  = "editor-dev.terrahorse.lt"
+    prod = "editor.terrahorse.lt"
   }
 
   cloudflare_tunnels = {
