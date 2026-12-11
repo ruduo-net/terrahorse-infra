@@ -144,6 +144,63 @@ class StorefrontLogsTest(unittest.TestCase):
             analyzer["print_report"](analyzer["analyze"](duckdb, iter(()), "prod", DAY, DAY))
         self.assertIn("No storefront logs were returned", output.getvalue())
 
+    def test_journey_requires_matching_access_and_isolates_checkouts_and_environments(self):
+        journey = "journey1_" + "a" * 43
+        second = "checkout1_" + "b" * 43
+        unmatched = "checkout1_" + "c" * 43
+        start, _ = analyzer["date_bounds"](DAY, DAY)
+        next_day = date(2026, 12, 12)
+        later, _ = analyzer["date_bounds"](next_day, next_day)
+
+        def page(offset, path, referrer, request="page", ref=journey, transport="tcp"):
+            record = json.loads(access(path, referrer, transport=transport)["message"])
+            record["correlation"] = {"journeyRef": ref, "requestId": request}
+            return {**event(record), "timestamp": start + offset, "eventId": f"page-{offset}"}
+
+        def action(offset, checkout, request, name, **fields):
+            return {
+                **commerce(name, "succeeded", checkoutRef=checkout, journeyRef=journey, requestId=request, **fields),
+                "timestamp": start + offset,
+                "eventId": f"action-{offset}",
+            }
+
+        records = [
+            page(10, "/lt/pages/about", f"https://www.google.lt/?q={PRIVATE}"),
+            page(20, "/lt/products/no-link", None, ref="journey1_" + "d" * 43),
+            action(30, CHECKOUT, "cart-add", "cart.line_added", productName="Hoof balm", resultingQuantity=2),
+            page(31, "/api/cart/lt", None, "cart-add", transport="nitro-local-fetch"),
+            page(40, "/lt/products/second", None),
+            action(50, second, "cart-update", "cart.line_updated", resultingQuantity=1),
+            page(51, "/api/cart/lt", None, "cart-update"),
+            action(60, unmatched, "no-matching-access", "cart.line_removed", resultingQuantity=0),
+            page(70, "/lt/products/after-cart", None),
+            {**commerce("payment.result", "paid"), "timestamp": later + 1, "eventId": "payment-1"},
+        ]
+        cache_type = analyzer["LocalReports"]
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "storefront.duckdb"
+            cache = cache_type(duckdb, database)
+            with patch.dict(cache_type.load.__globals__, {"cloudwatch_events": lambda *_: iter(records)}):
+                cache.load("dev", DAY, next_day, sync=True)
+                cache.load("dev", DAY, next_day, sync=True)
+            result = cache.load("dev", DAY, DAY)
+            self.assertEqual(result["summary"]["requests"], 5)
+            keys = {timestamp - start: key for key, timestamp, _ in result["journeys"]}
+            first = cache.journey("dev", DAY, next_day, keys[30])["timeline"]
+            self.assertEqual([row["timestamp_ms"] for row in first], [start + 10, start + 30, later + 1])
+            self.assertEqual((first[0]["route"], first[0]["source"]), ("/lt/pages/about", "google.lt"))
+            self.assertEqual((first[1]["product"], first[1]["quantity"]), ("Hoof balm", 2))
+            second_timeline = cache.journey("dev", DAY, DAY, keys[50])["timeline"]
+            self.assertEqual([row["route"] for row in second_timeline], ["/lt/products/second", None])
+            self.assertEqual([row["route"] for row in cache.journey("dev", DAY, DAY, keys[60])["timeline"]], [None])
+            self.assertEqual(cache.journey("prod", DAY, DAY, keys[30])["timeline"], [])
+            self.assertEqual(len(cache.journey("dev", next_day, next_day, keys[30])["timeline"]), 1)
+            with duckdb.connect(str(database)) as db:
+                cached = db.execute("SELECT * FROM checkout_pages").fetchall()
+                self.assertEqual(len(cached), 2)
+                for raw in (PRIVATE, journey, CHECKOUT, "no-link", "after-cart"):
+                    self.assertNotIn(raw, repr(cached) + repr(first))
+
 
 if __name__ == "__main__":
     unittest.main()

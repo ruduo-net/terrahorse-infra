@@ -7,6 +7,8 @@ from pathlib import Path
 import sys
 from threading import Lock
 
+from storefront_log_journeys import LOCAL_CHECKOUT
+
 
 UI = Path(__file__).with_name("storefront-log-ui")
 ASSETS = {
@@ -16,7 +18,7 @@ ASSETS = {
 }
 
 
-def serve(port, load_report, valid_range):
+def serve(port, load_report, load_journey, valid_range):
     host = f"127.0.0.1:{port}"
     origin = f"http://{host}"
     report_lock = Lock()
@@ -57,7 +59,7 @@ def serve(port, load_report, valid_range):
             if self.headers.get("Host") != host or self.headers.get("Origin") != origin:
                 self.json(403, {"error": "Use the dashboard’s local address."})
                 return
-            if self.path not in ("/api/report", "/api/sync"):
+            if self.path not in ("/api/report", "/api/sync", "/api/journey"):
                 self.json(404, {"error": "Page not found."})
                 return
             try:
@@ -70,6 +72,10 @@ def serve(port, load_report, valid_range):
                 last = date.fromisoformat(args["last"])
                 if environment not in ("dev", "prod") or not valid_range(first, last):
                     raise ValueError
+                if self.path == "/api/journey":
+                    checkout = args["checkout"]
+                    if not LOCAL_CHECKOUT.fullmatch(checkout):
+                        raise ValueError
             except (KeyError, TypeError, ValueError):
                 self.json(400, {"error": "Choose an environment and a valid date range."})
                 return
@@ -77,15 +83,18 @@ def serve(port, load_report, valid_range):
                 self.json(409, {"error": "A report is already running. Try again when it finishes."})
                 return
             try:
-                result = load_report(environment, first, last, sync=self.path == "/api/sync")
+                if self.path == "/api/journey":
+                    result = load_journey(environment, first, last, checkout)
+                else:
+                    result = load_report(environment, first, last, sync=self.path == "/api/sync")
             except Exception as error:
                 # The browser receives no AWS credentials, log payloads, or paginator tokens.
                 print(f"Dashboard report failed ({type(error).__name__}).", file=sys.stderr)
                 self.json(502, {"error": "The report could not load. Check AWS sign-in and the terminal, then retry."})
-            else:
-                self.json(200, result)
+                return
             finally:
                 report_lock.release()
+            self.json(200, result)
 
     with ThreadingHTTPServer(("127.0.0.1", port), DashboardHandler) as server:
         print(f"TerraHorse dashboard at {origin}/", flush=True)

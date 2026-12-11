@@ -10,6 +10,8 @@ const syncFormat = new Intl.DateTimeFormat("en-GB", {
 const vilniusDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Vilnius" });
 const first = $("first");
 const last = $("last");
+const picker = $("checkout-picker");
+let reportParams;
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -128,6 +130,75 @@ function renderTrend(result) {
   renderTable("trend-table", { columns: ["Period starts", "Requests", "Server errors"], rows: result.traffic });
 }
 
+function renderJourneyChoices(result) {
+  const { environment, first, last } = result;
+  reportParams = { environment, first, last };
+  const prompt = element("option", result.journeys.length ? "Select a checkout" : "No checkouts available");
+  prompt.value = "";
+  picker.replaceChildren(prompt);
+  for (const [key, timestamp, actions] of result.journeys) {
+    const option = element("option", [
+      syncFormat.format(timestamp), key.slice(0, 8),
+      number.format(actions) + (actions === 1 ? " cart action" : " cart actions"),
+    ].join(" · "));
+    option.value = key;
+    picker.append(option);
+  }
+  $("journey-detail").replaceChildren();
+  $("journey-status").textContent = result.journeys.length
+    ? result.journeys.length === 100 ? "Showing the 100 most recent checkouts in this range." : ""
+    : "No checkout journeys cached for these dates. Sync from CloudWatch to check for checkout activity.";
+}
+
+const eventLabels = {
+  "commerce.cart.line_added": "Added to cart",
+  "commerce.cart.line_updated": "Updated cart",
+  "commerce.cart.line_removed": "Removed from cart",
+  "commerce.checkout.delivery_flow_selected": "Chose delivery",
+  "commerce.checkout.identity_linked": "Checkout contact recorded",
+  "commerce.checkout.shipping_selected": "Selected shipping",
+  "commerce.checkout.step_completed": "Completed checkout step",
+  "commerce.payment.initialization_started": "Started payment",
+  "commerce.payment.initialization_result": "Payment setup result",
+  "commerce.payment.result": "Payment result",
+};
+
+function renderJourney({ timeline }) {
+  const target = $("journey-detail");
+  const firstPage = timeline.find((entry) => entry.route);
+  const source = firstPage?.source;
+  const summary = element("dl", undefined, "journey-entry");
+  for (const [label, value] of [
+    ["First recorded referrer", source === "TerraHorse" ? "TerraHorse · already on site" : source || "Unknown"],
+    ["First recorded page", firstPage?.route || "No linked page in this range"],
+  ]) {
+    const item = element("div");
+    item.append(element("dt", label), element("dd", value));
+    summary.append(item);
+  }
+  const list = element("ol", undefined, "journey-timeline");
+  for (const entry of timeline) {
+    const item = element("li");
+    const time = element("time", syncFormat.format(entry.timestamp_ms));
+    time.dateTime = new Date(entry.timestamp_ms).toISOString();
+    const category = entry.route ? "Page" : entry.event.split(".")[1];
+    const badge = element("span", category, "pill");
+    const title = element("strong", entry.route || eventLabels[entry.event] || entry.event);
+    const details = [
+      entry.product, entry.variant,
+      entry.quantity === null ? null : "Qty " + number.format(entry.quantity),
+      entry.step?.replaceAll("_", " "), entry.delivery?.replaceAll("_", " "),
+      entry.outcome && entry.outcome !== "succeeded" ? entry.outcome.replaceAll("_", " ") : null,
+    ].filter(Boolean);
+    const description = element("div");
+    description.append(title);
+    if (details.length) description.append(element("small", details.join(" · ")));
+    item.append(time, badge, description);
+    list.append(item);
+  }
+  target.replaceChildren(summary, list);
+}
+
 function render(result) {
   const stats = result.summary;
   $("requests").textContent = number.format(stats.requests);
@@ -154,15 +225,48 @@ function render(result) {
     sections.delivery.rows[0]?.[1]);
   for (const key of ["slow", "http", "operational"]) renderTable(key, sections[key]);
   renderTable("checkout-events", sections.checkout);
+  renderJourneyChoices(result);
 }
 
 let busy = false;
+let journeyBusy = false;
+picker.addEventListener("change", async () => {
+  const status = $("journey-status");
+  $("journey-detail").replaceChildren();
+  status.textContent = "";
+  if (!picker.value) return;
+  journeyBusy = true;
+  picker.disabled = true;
+  status.textContent = "Reading checkout journey…";
+  try {
+    const response = await fetch("/api/journey", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...reportParams, checkout: picker.value }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    if (result.timeline.length) renderJourney(result);
+    status.textContent = result.timeline.length ? "" : "No events for this checkout in this range.";
+  } catch (error) {
+    status.textContent = error.message || "The journey could not load.";
+    picker.value = "";
+  } finally {
+    journeyBusy = false;
+    picker.disabled = false;
+  }
+});
+
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (busy) return;
   const syncing = event.submitter?.value === "sync";
   const notice = $("notice");
   notice.classList.remove("error");
+  if (journeyBusy) {
+    notice.textContent = "Wait for the checkout journey to finish loading.";
+    return;
+  }
   if (first.value > last.value) {
     notice.textContent = "The start date must be on or before the end date.";
     notice.classList.add("error");
@@ -173,6 +277,7 @@ form.addEventListener("submit", async (event) => {
   form.setAttribute("aria-busy", "true");
   const controls = Array.from(form.elements);
   controls.forEach((control) => { control.disabled = true; });
+  picker.disabled = true;
   notice.textContent = syncing ? "Reading CloudWatch… Complete AWS sign-in in the terminal if prompted." : "Reading the local DuckDB cache…";
   try {
     const response = await fetch(syncing ? "/api/sync" : "/api/report", {
@@ -193,6 +298,7 @@ form.addEventListener("submit", async (event) => {
     busy = false;
     form.removeAttribute("aria-busy");
     controls.forEach((control) => { control.disabled = false; });
+    picker.disabled = picker.options.length <= 1;
   }
 });
 
