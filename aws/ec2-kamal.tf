@@ -25,7 +25,7 @@ locals {
       }
       extra_env_keys = concat(
         local.cloudflare_tunnels[environment].editor_hostname != null ? ["NUXT_PUBLIC_PRODUCT_EDITOR_URL", "SALEOR_DASHBOARD_URL"] : [],
-        contains(keys(local.github_environment_variables["aws-${environment}"]), "INVOICE_S3_BUCKET") ? ["INVOICE_S3_BUCKET"] : [],
+        contains(keys(local.deployment_environment_config["aws-${environment}"]), "INVOICE_S3_BUCKET") ? ["INVOICE_S3_BUCKET"] : [],
       )
     }
   }

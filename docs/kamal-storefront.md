@@ -12,6 +12,11 @@ in the environment's configuration only when notifications must go to a differen
 public HTTPS origin. If you change that origin, update the existing host's pinned
 endpoint before deploying with the new setting.
 
+Kamal reads non-secret runtime settings from `/terrahorse/<environment>/ec2/config`
+in AWS Systems Manager Parameter Store. GitHub Actions receives the settings
+it uses to deploy and verify a release. Add host-only settings to
+`deployment_environment_config` in `aws/ec2-parameters.tf`.
+
 ## Storefront HSTS trial
 
 Cloudflare sets `Strict-Transport-Security: max-age=2592000` on HTTPS
