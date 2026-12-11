@@ -21,7 +21,7 @@ locals {
           "SALEOR_API_URL",
           "MONTONIO_PAYMENTS_API_URL",
           "MONTONIO_SHIPPING_API_URL",
-        ] : name => local.github_environment_variables["aws-${environment}"][name]
+        ] : name => local.ec2_runtime_config["aws-${environment}"][name]
       }
       extra_env_keys = concat(
         local.cloudflare_tunnels[environment].editor_hostname != null ? ["NUXT_PUBLIC_PRODUCT_EDITOR_URL", "SALEOR_DASHBOARD_URL"] : [],
