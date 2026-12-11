@@ -3,10 +3,13 @@
 
 import argparse
 from datetime import date, datetime, time, timedelta
+import hmac
 import json
 import math
+import os
 from pathlib import Path
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -28,6 +31,26 @@ CHECKOUT_EVENTS = (
     "commerce.checkout.",
     "commerce.payment.",
 )
+
+COLUMNS = {
+    "event_id": "VARCHAR", "day": "DATE",
+    "kind": "VARCHAR", "route": "VARCHAR", "page_view": "BOOLEAN",
+    "status": "USMALLINT", "duration_ms": "DOUBLE", "source": "VARCHAR",
+    "event": "VARCHAR", "step": "VARCHAR", "outcome": "VARCHAR",
+    "checkout": "VARCHAR", "delivery": "VARCHAR",
+}
+COLUMN_TYPES = ", ".join(f"{column} {datatype}" for column, datatype in COLUMNS.items())
+READ_PROJECTION = "read_ndjson(?, columns = {" + ", ".join(
+    f"{column}: '{datatype}'" for column, datatype in COLUMNS.items()
+) + "})"
+
+
+def default_database():
+    if sys.platform == "darwin":
+        folder = Path.home() / "Library" / "Application Support" / "TerraHorse"
+    else:
+        folder = Path.home() / ".local" / "share" / "terrahorse"
+    return folder / "storefront-logs.duckdb"
 
 
 def date_bounds(first, last):
@@ -124,7 +147,7 @@ def access_row(record):
     }
 
 
-def project_event(event, checkouts):
+def project_event(event, checkout_key):
     try:
         record = mapping(json.loads(event.get("message", "")))
     except (ValueError, TypeError):
@@ -142,7 +165,7 @@ def project_event(event, checkouts):
     ref = record.get("checkoutRef")
     checkout = None
     if isinstance(ref, str) and CHECKOUT_REF.fullmatch(ref):
-        checkout = checkouts.setdefault(ref, len(checkouts) + 1)
+        checkout = hmac.digest(checkout_key, ref.encode("ascii"), "sha256").hex()
     delivery = record.get("deliveryFlow")
     return {
         "kind": kind, "event": code, "step": safe_code(record.get("step")),
@@ -151,34 +174,32 @@ def project_event(event, checkouts):
     }
 
 
-def table(db, heading, headers, query):
-    print(f"\n## {heading}\n")
-    rows = db.execute(query).fetchall()
-    if not rows:
-        print("No matching records.")
-        return
-    print("| " + " | ".join(headers) + " |")
-    print("| " + " | ".join("---" for _ in headers) + " |")
-    for row in rows:
-        print("| " + " | ".join("—" if field is None else str(field) for field in row) + " |")
-
-
-def report(db, environment, first, last, fetched):
-    print(f"# TerraHorse storefront logs ({environment})\n")
-    print(f"{first} to {last}, inclusive, Europe/Vilnius. CloudWatch records read: {fetched:,}.")
-    if not fetched:
-        print("\nNo storefront logs were returned for this date range.")
-        return
-    requests, checkout_views = db.execute("""
+def collect_report(db, environment, first, last, fetched):
+    requests, page_views, server_errors, checkout_views, paid = db.execute("""
         SELECT count(*) FILTER (WHERE kind = 'access'),
-               count(*) FILTER (WHERE page_view AND route IN ('/lt/checkout', '/en/checkout'))
+               count(*) FILTER (WHERE page_view),
+               count(*) FILTER (WHERE status >= 500),
+               count(*) FILTER (WHERE page_view AND route IN ('/lt/checkout', '/en/checkout')),
+               count(DISTINCT checkout) FILTER (
+                   WHERE starts_with(event, 'commerce.payment.') AND outcome = 'paid')
         FROM logs
     """).fetchone()
-    print(f"\nInbound HTTP requests: {requests:,}. Successful checkout page requests: {checkout_views:,}.")
-    print("Traffic counts include automated and test requests. Checkout milestones count distinct "
-          "checkouts with the corresponding event in this date range.")
+    span = (last - first).days
+    bucket = "month" if span >= 180 else "week" if span >= 45 else "day"
+    traffic = db.execute("""
+        SELECT date_trunc(?, day)::DATE::VARCHAR AS period, count(*) AS requests,
+               count(*) FILTER (WHERE status >= 500) AS errors
+        FROM logs
+        WHERE kind = 'access' AND day IS NOT NULL
+        GROUP BY period
+        ORDER BY period
+    """, [bucket]).fetchall()
+    sections = {}
 
-    table(db, "Traffic sources", ("Referrer host", "Page requests", "Share (%)"), """
+    def table(key, heading, headers, query):
+        sections[key] = {"heading": heading, "columns": headers, "rows": db.execute(query).fetchall()}
+
+    table("sources", "Traffic sources", ("Referrer host", "Page requests", "Share (%)"), """
         SELECT source, count(*) AS requests,
                round(100.0 * count(*) / sum(count(*)) OVER (), 1) AS share
         FROM logs
@@ -187,7 +208,7 @@ def report(db, environment, first, last, fetched):
         ORDER BY requests DESC, source
         LIMIT 20
     """)
-    table(db, "Slow pages", ("Page", "Successful GETs", "Median (ms)", "P95 (ms)"), """
+    table("slow", "Slow pages", ("Page", "Successful GETs", "Median (ms)", "P95 (ms)"), """
         SELECT route, count(*) AS requests,
                round(median(duration_ms), 1), round(quantile_cont(duration_ms, 0.95), 1) AS p95
         FROM logs
@@ -196,7 +217,7 @@ def report(db, environment, first, last, fetched):
         ORDER BY p95 DESC, requests DESC, route
         LIMIT 15
     """)
-    table(db, "HTTP errors", ("Status", "Route", "Requests"), """
+    table("http", "HTTP errors", ("Status", "Route", "Requests"), """
         SELECT status, route, count(*) AS requests
         FROM logs
         WHERE status >= 400
@@ -204,20 +225,20 @@ def report(db, environment, first, last, fetched):
         ORDER BY (status >= 500) DESC, requests DESC, status, route
         LIMIT 20
     """)
-    table(db, "Application warnings and errors", ("Level", "Event", "Events"), """
+    table("operational", "Application warnings and errors", ("Level", "Event", "Events"), """
         SELECT outcome, event, count(*) AS events
         FROM logs WHERE kind = 'operational'
         GROUP BY outcome, event
         ORDER BY (outcome = 'error') DESC, events DESC, event
         LIMIT 20
     """)
-    table(db, "Checkout events", ("Event", "Step", "Outcome", "Events", "Distinct checkouts"), """
+    table("checkout", "Checkout events", ("Event", "Step", "Outcome", "Events", "Distinct checkouts"), """
         SELECT event, step, outcome, count(*) AS events, count(DISTINCT checkout)
         FROM logs WHERE kind = 'commerce'
         GROUP BY event, step, outcome
         ORDER BY events DESC, event, step, outcome
     """)
-    table(db, "Checkout milestones", ("Observed", "Contact", "Shipping", "Payment started",
+    table("milestones", "Checkout milestones", ("Observed", "Contact", "Shipping", "Payment started",
                                       "Authorized", "Paid", "Failed or cancelled",
                                       "Events missing a checkout reference"), """
         SELECT
@@ -236,7 +257,7 @@ def report(db, environment, first, last, fetched):
         WHERE starts_with(event, 'commerce.checkout.') OR starts_with(event, 'commerce.payment.')
         HAVING count(*) > 0
     """)
-    table(db, "Delivery choices", ("Delivery", "Distinct checkouts"), """
+    table("delivery", "Delivery choices", ("Delivery", "Distinct checkouts"), """
         SELECT delivery, count(DISTINCT checkout) AS checkouts
         FROM logs
         WHERE event = 'commerce.checkout.shipping_selected'
@@ -245,48 +266,163 @@ def report(db, environment, first, last, fetched):
         ORDER BY checkouts DESC, delivery
     """)
 
+    return {
+        "environment": environment, "first": first.isoformat(), "last": last.isoformat(),
+        "fetched": fetched, "summary": {
+            "requests": requests, "page_views": page_views, "server_errors": server_errors,
+            "checkout_views": checkout_views, "paid": paid,
+        },
+        "bucket": bucket, "traffic": traffic, "sections": sections,
+    }
+
+
+def print_report(report):
+    print(f"# TerraHorse storefront logs ({report['environment']})\n")
+    print(f"{report['first']} to {report['last']}, inclusive, Europe/Vilnius. "
+          f"CloudWatch records read: {report['fetched']:,}.")
+    if not report["fetched"]:
+        print("\nNo storefront logs were returned for this date range.")
+        return
+    summary = report["summary"]
+    print(f"\nInbound HTTP requests: {summary['requests']:,}. "
+          f"Successful checkout page requests: {summary['checkout_views']:,}.")
+    print("Traffic counts include automated and test requests. Checkout milestones count distinct "
+          "checkouts with the corresponding event in this date range.")
+    for section in report["sections"].values():
+        print(f"\n## {section['heading']}\n")
+        if not section["rows"]:
+            print("No matching records.")
+            continue
+        print("| " + " | ".join(section["columns"]) + " |")
+        print("| " + " | ".join("---" for _ in section["columns"]) + " |")
+        for row in section["rows"]:
+            print("| " + " | ".join("—" if field is None else str(field) for field in row) + " |")
+
+
+def write_projection(events, path, checkout_key, *, syncing=False):
+    fetched = 0
+    with path.open("w", encoding="utf-8") as output:
+        for event in events:
+            fetched += 1
+            row = project_event(event, checkout_key) or {}
+            timestamp = event.get("timestamp")
+            event_id = event.get("eventId")
+            if type(timestamp) is int and 0 <= timestamp < 253402214400000:
+                row["day"] = datetime.fromtimestamp(timestamp / 1000, TIMEZONE).date().isoformat()
+            if isinstance(event_id, str) and event_id:
+                row["event_id"] = event_id
+            if syncing and ("event_id" not in row or "day" not in row):
+                raise ValueError("CloudWatch event is missing its ID or timestamp")
+            print(json.dumps(row), file=output)
+    return fetched
+
 
 def analyze(duckdb, events, environment, first, last):
     with tempfile.TemporaryDirectory(prefix="terrahorse-logs-") as directory:
         folder = Path(directory)
         projection = folder / "logs.ndjson"
-        fetched = 0
-        checkouts = {}
-        with projection.open("w", encoding="utf-8") as output:
-            for event in events:
-                fetched += 1
-                if row := project_event(event, checkouts):
-                    print(json.dumps(row), file=output)
-
+        fetched = write_projection(events, projection, secrets.token_bytes(32))
         with duckdb.connect(config={"temp_directory": str(folder / "spill")}) as db:
+            db.execute(f"CREATE TABLE logs AS SELECT * FROM {READ_PROJECTION}", [str(projection)])
+            return collect_report(db, environment, first, last, fetched)
+
+
+class LocalReports:
+    def __init__(self, duckdb, database):
+        self.duckdb = duckdb
+        self.database = database
+        database.parent.mkdir(parents=True, exist_ok=True)
+        with duckdb.connect(str(database)) as db:
+            db.execute(f"""
+                CREATE TABLE IF NOT EXISTS cached_logs (
+                    environment VARCHAR, {COLUMN_TYPES}, PRIMARY KEY (environment, event_id)
+                )
+            """)
             db.execute("""
-                CREATE TABLE logs AS SELECT * FROM read_ndjson(?, columns = {
-                    kind: 'VARCHAR', route: 'VARCHAR', page_view: 'BOOLEAN',
-                    status: 'USMALLINT', duration_ms: 'DOUBLE', source: 'VARCHAR',
-                    event: 'VARCHAR', step: 'VARCHAR', outcome: 'VARCHAR', checkout: 'BIGINT',
-                    delivery: 'VARCHAR'
-                })
-            """, [str(projection)])
-            report(db, environment, first, last, fetched)
+                CREATE TABLE IF NOT EXISTS syncs (
+                    environment VARCHAR, first_day DATE, last_day DATE, completed_at TIMESTAMPTZ
+                )
+            """)
+            db.execute("CREATE TABLE IF NOT EXISTS checkout_keys (key BLOB)")
+            if db.execute("SELECT count(*) FROM checkout_keys").fetchone()[0] == 0:
+                db.execute("INSERT INTO checkout_keys VALUES (?)", [secrets.token_bytes(32)])
+
+    def load(self, environment, first, last, *, sync=False):
+        with tempfile.TemporaryDirectory(prefix="terrahorse-cache-") as directory:
+            folder = Path(directory)
+            with self.duckdb.connect(str(self.database), config={"temp_directory": str(folder / "spill")}) as db:
+                if sync:
+                    projection = folder / "logs.ndjson"
+                    key = db.execute("SELECT key FROM checkout_keys").fetchone()[0]
+                    events = cloudwatch_events(environment, first, last)
+                    write_projection(events, projection, key, syncing=True)
+                    db.execute("BEGIN")
+                    try:
+                        db.execute(f"""
+                            INSERT INTO cached_logs
+                            SELECT ?, * FROM {READ_PROJECTION}
+                            ON CONFLICT DO NOTHING
+                        """, [environment, str(projection)])
+                        db.execute("INSERT INTO syncs VALUES (?, ?, ?, current_timestamp)",
+                                   [environment, first, last])
+                        db.execute("COMMIT")
+                    except BaseException:
+                        db.execute("ROLLBACK")
+                        raise
+
+                db.execute("SET VARIABLE report_environment = ?", [environment])
+                db.execute("SET VARIABLE report_first = ?", [first])
+                db.execute("SET VARIABLE report_last = ?", [last])
+                db.execute("""
+                    CREATE TEMP VIEW logs AS SELECT * FROM cached_logs
+                    WHERE environment = getvariable('report_environment')
+                        AND day BETWEEN getvariable('report_first') AND getvariable('report_last')
+                """)
+                fetched = db.execute("SELECT count(*) FROM logs").fetchone()[0]
+                result = collect_report(db, environment, first, last, fetched)
+                last_sync = db.execute("""
+                    SELECT strftime(timezone('UTC', max(completed_at)), '%Y-%m-%dT%H:%M:%SZ') FROM syncs
+                    WHERE environment = ? AND first_day <= ? AND last_day >= ?
+                """, [environment, last, first]).fetchone()[0]
+                result["last_sync"] = last_sync
+                return result
+
+
+def valid_range(first, last):
+    return first and last and date(1970, 1, 2) <= first <= last < date.max
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--environment", choices=("dev", "prod"), default="dev")
-    parser.add_argument("--from", dest="first", type=date.fromisoformat, required=True, metavar="YYYY-MM-DD")
-    parser.add_argument("--to", dest="last", type=date.fromisoformat, required=True, metavar="YYYY-MM-DD")
+    parser.add_argument("--from", dest="first", type=date.fromisoformat, metavar="YYYY-MM-DD")
+    parser.add_argument("--to", dest="last", type=date.fromisoformat, metavar="YYYY-MM-DD")
+    parser.add_argument("--web", action="store_true", help="Serve the analyzer as a local web dashboard")
+    parser.add_argument("--port", type=int, default=8765, help="Local dashboard port (default 8765)")
+    parser.add_argument("--database", type=Path, default=default_database(), help="Local DuckDB cache path")
     args = parser.parse_args()
-    if args.first > args.last or args.first < date(1970, 1, 2) or args.last == date.max:
-        parser.error("Choose an ordered date range after 1970-01-01.")
+    if not args.web and not valid_range(args.first, args.last):
+        parser.error("Provide --from and --to in ascending order after 1970-01-01.")
+    if not 1 <= args.port <= 65535:
+        parser.error("--port must be between 1 and 65535.")
 
     try:
         import duckdb
     except ImportError:
         parser.exit(1, "Install the DuckDB Python package in a virtual environment first.\n")
 
+    def load_report(environment, first, last):
+        return analyze(duckdb, cloudwatch_events(environment, first, last), environment, first, last)
+
     try:
-        analyze(duckdb, cloudwatch_events(args.environment, args.first, args.last),
-                args.environment, args.first, args.last)
+        if args.web:
+            from storefront_log_dashboard import serve
+
+            os.umask(0o077)
+            cache = LocalReports(duckdb, args.database.expanduser())
+            serve(args.port, cache.load, valid_range)
+        else:
+            print_report(load_report(args.environment, args.first, args.last))
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError, duckdb.Error) as error:
         # Keep raw log messages and CLI pagination tokens out of diagnostics.
         print(f"Analysis failed ({type(error).__name__}). No complete report was produced.", file=sys.stderr)
