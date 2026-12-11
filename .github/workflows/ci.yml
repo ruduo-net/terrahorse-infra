@@ -10,7 +10,7 @@ jobs:
       - run: |
           for file in scripts/*.sh; do
             case "$file" in
-              scripts/deploy.sh|scripts/kamal.sh|scripts/render-kamal-env.sh) bash -n "$file" ;;
+              scripts/deploy.sh|scripts/kamal.sh|scripts/render-kamal-env.sh|scripts/storefront-logs-docker.sh) bash -n "$file" ;;
               *) sh -n "$file" ;;
             esac
           done
