@@ -16,6 +16,8 @@ import tempfile
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
+import storefront_log_journeys as journeys
+
 
 TIMEZONE = ZoneInfo("Europe/Vilnius")
 LOG_GROUP_ARN = "arn:aws:logs:eu-north-1:462432303731:log-group:/terrahorse/{environment}/storefront"
@@ -40,9 +42,11 @@ COLUMNS = {
     "checkout": "VARCHAR", "delivery": "VARCHAR",
 }
 COLUMN_TYPES = ", ".join(f"{column} {datatype}" for column, datatype in COLUMNS.items())
-READ_PROJECTION = "read_ndjson(?, columns = {" + ", ".join(
-    f"{column}: '{datatype}'" for column, datatype in COLUMNS.items()
-) + "})"
+
+
+def read_projection(columns):
+    schema = ", ".join(f"{column}: '{datatype}'" for column, datatype in columns.items())
+    return "read_ndjson(?, columns = {" + schema + "})"
 
 
 def default_database():
@@ -147,14 +151,26 @@ def access_row(record):
     }
 
 
-def project_event(event, checkout_key):
+def project_event(event, checkout_key, *, syncing=False):
     try:
         record = mapping(json.loads(event.get("message", "")))
     except (ValueError, TypeError):
         return None
     kind = record.get("logType")
     if kind == "access":
-        return access_row(record)
+        row = access_row(record)
+        if syncing:
+            correlation = mapping(record.get("correlation"))
+            fields = journeys.trace_fields(checkout_key, record, correlation, {})
+            if row and row["page_view"] and fields["journey"]:
+                path = mapping(record.get("url")).get("path").rstrip("/") or "/"
+                request = mapping(mapping(record.get("http")).get("request"))
+                fields["page_route"] = path
+                fields["page_source"] = referral_source(request.get("referrer"))
+            # Nitro SSR can make the request that anchors a commerce action.
+            # Keep its correlation in staging without counting it as traffic.
+            return {**(row or {}), **fields}
+        return row
 
     code = safe_code(record.get("event"))
     if kind == "operational" and code and record.get("level") in ("warn", "error"):
@@ -167,11 +183,14 @@ def project_event(event, checkout_key):
     if isinstance(ref, str) and CHECKOUT_REF.fullmatch(ref):
         checkout = hmac.digest(checkout_key, ref.encode("ascii"), "sha256").hex()
     delivery = record.get("deliveryFlow")
-    return {
+    row = {
         "kind": kind, "event": code, "step": safe_code(record.get("step")),
         "outcome": safe_code(record.get("outcome")), "checkout": checkout,
         "delivery": delivery if delivery in ("parcel_locker", "courier") else None,
     }
+    if syncing and checkout:
+        row.update(journeys.trace_fields(checkout_key, record, record, row))
+    return row
 
 
 def collect_report(db, environment, first, last, fetched):
@@ -304,11 +323,13 @@ def write_projection(events, path, checkout_key, *, syncing=False):
     with path.open("w", encoding="utf-8") as output:
         for event in events:
             fetched += 1
-            row = project_event(event, checkout_key) or {}
+            row = project_event(event, checkout_key, syncing=syncing) or {}
             timestamp = event.get("timestamp")
             event_id = event.get("eventId")
             if type(timestamp) is int and 0 <= timestamp < 253402214400000:
                 row["day"] = datetime.fromtimestamp(timestamp / 1000, TIMEZONE).date().isoformat()
+                if syncing:
+                    row["timestamp_ms"] = timestamp
             if isinstance(event_id, str) and event_id:
                 row["event_id"] = event_id
             if syncing and ("event_id" not in row or "day" not in row):
@@ -323,7 +344,7 @@ def analyze(duckdb, events, environment, first, last):
         projection = folder / "logs.ndjson"
         fetched = write_projection(events, projection, secrets.token_bytes(32))
         with duckdb.connect(config={"temp_directory": str(folder / "spill")}) as db:
-            db.execute(f"CREATE TABLE logs AS SELECT * FROM {READ_PROJECTION}", [str(projection)])
+            db.execute(f"CREATE TABLE logs AS SELECT * FROM {read_projection(COLUMNS)}", [str(projection)])
             return collect_report(db, environment, first, last, fetched)
 
 
@@ -346,6 +367,12 @@ class LocalReports:
             db.execute("CREATE TABLE IF NOT EXISTS checkout_keys (key BLOB)")
             if db.execute("SELECT count(*) FROM checkout_keys").fetchone()[0] == 0:
                 db.execute("INSERT INTO checkout_keys VALUES (?)", [secrets.token_bytes(32)])
+            journeys.init(db)
+
+    def journey(self, environment, first, last, checkout):
+        start, end = date_bounds(first, last)
+        with self.duckdb.connect(str(self.database)) as db:
+            return {"timeline": journeys.timeline(db, environment, start, end, checkout)}
 
     def load(self, environment, first, last, *, sync=False):
         with tempfile.TemporaryDirectory(prefix="terrahorse-cache-") as directory:
@@ -356,13 +383,18 @@ class LocalReports:
                     key = db.execute("SELECT key FROM checkout_keys").fetchone()[0]
                     events = cloudwatch_events(environment, first, last)
                     write_projection(events, projection, key, syncing=True)
+                    db.execute(f"""
+                        CREATE TEMP TABLE staged_logs AS SELECT *
+                        FROM {read_projection(COLUMNS | journeys.FIELDS)}
+                    """, [str(projection)])
                     db.execute("BEGIN")
                     try:
                         db.execute(f"""
                             INSERT INTO cached_logs
-                            SELECT ?, * FROM {READ_PROJECTION}
+                            SELECT ?, {", ".join(COLUMNS)} FROM staged_logs
                             ON CONFLICT DO NOTHING
-                        """, [environment, str(projection)])
+                        """, [environment])
+                        journeys.cache_trace(db, environment)
                         db.execute("INSERT INTO syncs VALUES (?, ?, ?, current_timestamp)",
                                    [environment, first, last])
                         db.execute("COMMIT")
@@ -385,6 +417,7 @@ class LocalReports:
                     WHERE environment = ? AND first_day <= ? AND last_day >= ?
                 """, [environment, last, first]).fetchone()[0]
                 result["last_sync"] = last_sync
+                result["journeys"] = journeys.choices(db, environment, *date_bounds(first, last))
                 return result
 
 
@@ -420,7 +453,7 @@ def main():
 
             os.umask(0o077)
             cache = LocalReports(duckdb, args.database.expanduser())
-            serve(args.port, cache.load, valid_range)
+            serve(args.port, cache.load, cache.journey, valid_range)
         else:
             print_report(load_report(args.environment, args.first, args.last))
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError, duckdb.Error) as error:

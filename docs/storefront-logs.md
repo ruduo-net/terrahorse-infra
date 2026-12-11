@@ -63,9 +63,25 @@ that span the date boundary can show only some stages. The report also shows
 shipping choices and counts events that lack a checkout reference. Use Saleor to
 confirm paid orders.
 
+In **Checkout journeys**, choose one of the most recent 100 checkouts with
+activity in the loaded date range. The timeline shows the first recorded page
+and its referrer host, successful storefront page requests, and cart, checkout
+and payment events. Cart entries include the product, variant and resulting
+quantity when logged. A missing referrer leaves the source unknown. A TerraHorse
+referrer means the first recorded page followed another page on the site.
+
+A checkout's page history requires a commerce action and an access record with
+the same journey reference and request ID. The page timeline ends at the last
+confirmed action for that browser journey and is cut off at neighboring
+checkouts that share the same journey. The selected dates and available logs
+limit what you can see. Sync previously downloaded dates again after updating
+the dashboard to backfill journeys. If a checkout spans several days, sync those
+days together so both the browsing and the matching commerce requests are
+available. Once synced, journey views work offline.
+
 Raw CloudWatch messages stay in memory. The local database stores the fields
-needed for reporting, event IDs for deduplication, and locally keyed checkout
-references for counting distinct checkouts across syncs. IPs, referrer paths
-and queries, user agents, and customer and journey identifiers are excluded
-from the stored records. The storefront's functional journey cookie is
-for operational correlation under the [storefront logging contract](https://github.com/ruduo-net/terrahorse-web/blob/main/docs/app-runtime-contract.md).
+needed for reporting, event IDs for deduplication, and locally re-keyed checkout
+and linked journey references. IPs, referrer paths and queries, user agents,
+raw correlation values, and customer identifiers are excluded from the stored
+records. The storefront's functional journey cookie supports checkout
+diagnostics under the [storefront logging contract](https://github.com/ruduo-net/terrahorse-web/blob/main/docs/app-runtime-contract.md).
