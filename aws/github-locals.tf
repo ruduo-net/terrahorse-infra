@@ -11,67 +11,6 @@ locals {
     PROD_DEPLOY_ENABLED = "false"
   }
 
-  storefront_site_urls = {
-    for environment, hostname in local.cloudflare_tunnel_hostnames : environment => "https://${hostname}"
-  }
-
-  github_environment_variables = {
-    "aws-dev" = {
-      NUXT_PUBLIC_SITE_URL                      = local.storefront_site_urls["dev"]
-      NUXT_PUBLIC_PRODUCT_EDITOR_URL            = "https://editor-dev.terrahorse.lt"
-      NUXT_PUBLIC_PRODUCT_EDITOR_STOREFRONT_URL = local.storefront_site_urls["dev"]
-      NUXT_PUBLIC_SALEOR_API_URL                = "https://api-dev.terrahorse.lt/graphql/"
-      SALEOR_API_URL                            = "https://api:8443/graphql/"
-      SALEOR_EDITOR_API_URL                     = "https://api:8443/graphql/"
-      SALEOR_OPERATOR_API_URL                   = "https://api:8443/graphql/"
-      INVOICE_S3_BUCKET                         = aws_s3_bucket.invoice["dev"].bucket
-      SHIPMENT_OPERATOR_PUBLIC_URL              = local.storefront_site_urls["dev"]
-      SALEOR_CHANNEL                            = "terrahorse-eur"
-      SALEOR_STOCK_AVAILABILITY_MODE            = "channel-aggregate"
-      SALEOR_STOCK_COUNTRY_CODE                 = "LT"
-      LOG_LEVEL                                 = "info"
-      SALEOR_PAYMENT_GATEWAY_ID                 = "terrahorse.local-commerce"
-      SALEOR_PAYMENT_APP_ID                     = "QXBwOjI="
-      MONTONIO_SHIPPING_API_URL                 = "https://sandbox-shipping.montonio.com"
-      MONTONIO_PAYMENTS_API_URL                 = "https://sandbox-stargate.montonio.com/api"
-      SALEOR_VENIPAK_PARCEL_LOCKER_METHOD_ID    = "U2hpcHBpbmdNZXRob2Q6Mg=="
-      SALEOR_VENIPAK_COURIER_METHOD_ID          = "U2hpcHBpbmdNZXRob2Q6Mw=="
-      SALEOR_PUBLIC_URL                         = "https://api-dev.terrahorse.lt"
-      SALEOR_DASHBOARD_URL                      = "https://dashboard-dev.terrahorse.lt/"
-      SALEOR_DASHBOARD_API_URL                  = "https://api-dev.terrahorse.lt/graphql/"
-      SALEOR_ALLOWED_HOSTS                      = "localhost,127.0.0.1,api,dev.terrahorse.lt,api-dev.terrahorse.lt"
-      SALEOR_ALLOWED_CLIENT_HOSTS               = "localhost,127.0.0.1,dev.terrahorse.lt,api-dev.terrahorse.lt,dashboard-dev.terrahorse.lt,editor-dev.terrahorse.lt"
-      OPENAI_PRODUCT_EDITOR_MODEL               = "gpt-6-astra"
-      EDITOR_GITHUB_REPOSITORY                  = "ruduo-net/terrahorse-web"
-      EDITOR_CODEX_LOGIN                        = "chatgpt-codex-connector"
-      DEFAULT_FROM_EMAIL                        = "info@terrahorse.lt"
-      EMAIL_FROM_NAME                           = "TerraHorse"
-      AWS_DEPLOY_ROLE_ARN                       = aws_iam_role.github-actions-deploy["dev"].arn
-    }
-    "aws-prod" = {
-      NUXT_PUBLIC_SITE_URL                   = local.storefront_site_urls["prod"]
-      SALEOR_API_URL                         = "https://api:8443/graphql/"
-      SALEOR_CHANNEL                         = "terrahorse-eur"
-      SALEOR_STOCK_AVAILABILITY_MODE         = "channel-aggregate"
-      SALEOR_STOCK_COUNTRY_CODE              = "LT"
-      LOG_LEVEL                              = "info"
-      SALEOR_PAYMENT_GATEWAY_ID              = "terrahorse.local-commerce"
-      SALEOR_PAYMENT_APP_ID                  = "QXBwOjI="
-      MONTONIO_SHIPPING_API_URL              = "https://sandbox-shipping.montonio.com"
-      MONTONIO_PAYMENTS_API_URL              = "https://stargate.montonio.com/api"
-      SALEOR_VENIPAK_PARCEL_LOCKER_METHOD_ID = "U2hpcHBpbmdNZXRob2Q6Mg=="
-      SALEOR_VENIPAK_COURIER_METHOD_ID       = "U2hpcHBpbmdNZXRob2Q6Mw=="
-      SALEOR_PUBLIC_URL                      = "https://api.terrahorse.lt"
-      SALEOR_DASHBOARD_URL                   = "https://dashboard.terrahorse.lt/"
-      SALEOR_DASHBOARD_API_URL               = "https://api.terrahorse.lt/graphql/"
-      SALEOR_ALLOWED_HOSTS                   = "localhost,127.0.0.1,api,terrahorse.lt,api.terrahorse.lt"
-      SALEOR_ALLOWED_CLIENT_HOSTS            = "localhost,127.0.0.1,terrahorse.lt,dashboard.terrahorse.lt"
-      DEFAULT_FROM_EMAIL                     = "info@terrahorse.lt"
-      EMAIL_FROM_NAME                        = "TerraHorse"
-      AWS_DEPLOY_ROLE_ARN                    = aws_iam_role.github-actions-deploy["prod"].arn
-    }
-  }
-
   github_environment_secret_names = {
     "aws-dev" = [
       "COMMERCE_EVENT_HMAC_KEY",
@@ -99,17 +38,27 @@ locals {
   }
 
   github_environments = setunion(
-    toset(keys(local.github_environment_variables)),
+    toset(keys(local.deployment_environment_config)),
     toset(keys(local.github_environment_secret_names)),
   )
 
+  github_workflow_variable_names = [
+    "AWS_DEPLOY_ROLE_ARN",
+    "EC2_DEPLOYER",
+    "NUXT_PUBLIC_SITE_URL",
+    "NUXT_PUBLIC_PRODUCT_EDITOR_URL",
+    "SALEOR_CHANNEL",
+    "SALEOR_PUBLIC_URL",
+    "SALEOR_DASHBOARD_URL",
+  ]
+
   github_variable_keys = merge([
-    for environment, variables in local.github_environment_variables : {
+    for environment, variables in local.deployment_environment_config : {
       for name, value in merge(variables, { EC2_DEPLOYER = "kamal" }) : "${environment}:${name}" => {
         environment = environment
         name        = name
         value       = value
-      }
+      } if contains(local.github_workflow_variable_names, name)
     }
   ]...)
 
