@@ -18,9 +18,10 @@ ASSETS = {
 }
 
 
-def serve(port, load_report, load_journey, valid_range):
+def serve(port, load_report, load_journey, valid_range, *, container=False):
     host = f"127.0.0.1:{port}"
     origin = f"http://{host}"
+    bind_address = "0.0.0.0" if container else "127.0.0.1"
     report_lock = Lock()
 
     class DashboardHandler(BaseHTTPRequestHandler):
@@ -90,13 +91,20 @@ def serve(port, load_report, load_journey, valid_range):
             except Exception as error:
                 # The browser receives no AWS credentials, log payloads, or paginator tokens.
                 print(f"Dashboard report failed ({type(error).__name__}).", file=sys.stderr)
-                self.json(502, {"error": "The report could not load. Check AWS sign-in and the terminal, then retry."})
+                if self.path == "/api/sync":
+                    sign_in = (
+                        "To load a fresh AWS session, run scripts/storefront-logs-docker.sh login."
+                        if container else "Check AWS sign-in in the terminal."
+                    )
+                    self.json(502, {"error": f"CloudWatch sync failed. {sign_in}"})
+                else:
+                    self.json(502, {"error": "The local report could not load. Check the dashboard log."})
                 return
             finally:
                 report_lock.release()
             self.json(200, result)
 
-    with ThreadingHTTPServer(("127.0.0.1", port), DashboardHandler) as server:
+    with ThreadingHTTPServer((bind_address, port), DashboardHandler) as server:
         print(f"TerraHorse dashboard at {origin}/", flush=True)
         try:
             server.serve_forever()

@@ -278,7 +278,7 @@ form.addEventListener("submit", async (event) => {
   const controls = Array.from(form.elements);
   controls.forEach((control) => { control.disabled = true; });
   picker.disabled = true;
-  notice.textContent = syncing ? "Reading CloudWatch… Complete AWS sign-in in the terminal if prompted." : "Reading the local DuckDB cache…";
+  notice.textContent = syncing ? "Reading CloudWatch…" : "Reading the local DuckDB cache…";
   try {
     const response = await fetch(syncing ? "/api/sync" : "/api/report", {
       method: "POST",
