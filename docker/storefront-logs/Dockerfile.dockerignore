@@ -1,0 +1,8 @@
+**
+!docker/storefront-logs/aws-config
+!docker/storefront-logs/install-session.py
+!scripts/analyze-storefront-logs.py
+!scripts/storefront_log_dashboard.py
+!scripts/storefront_log_journeys.py
+!scripts/storefront-log-ui/
+!scripts/storefront-log-ui/**
