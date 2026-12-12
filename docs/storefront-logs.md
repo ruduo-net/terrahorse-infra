@@ -20,50 +20,39 @@ unique `X-Request-Id` and find that ID in the corresponding log group. After the
 next deployment, repeat with a different ID and verify both records remain
 available in separate streams.
 
-## Run the dashboard in Docker
+## Start the dashboard on a Mac
 
-Start Docker Desktop, then run this from the repository root. Stop any
-standalone dashboard before starting the container with the same cache.
-
-```bash
-scripts/storefront-logs-docker.sh up
-```
-
-Open [the local dashboard](http://127.0.0.1:8765/) to read cached reports. To
-enable **Sync from CloudWatch**, load a temporary session using the Mac's AWS
-CLI v2 and `lapkritinis-admin` aws-vault profile.
+Double-click `scripts/storefront-logs.command` in Finder or run it from the
+repository root.
 
 ```bash
-scripts/storefront-logs-docker.sh login
+./scripts/storefront-logs.command
 ```
 
-Complete MFA in the terminal if prompted, then choose an environment and dates
-and click **Sync from CloudWatch**. The temporary session lives in the
-container's memory-backed filesystem. Run `login` again when the AWS session
-expires or the container restarts. The Mac's keychain stays on the Mac.
+The launcher uses Python 3.14 (`brew install python@3.14` if needed). On the
+first run it installs DuckDB in an isolated environment under your Mac's
+Library/Caches folder. Leave the Terminal window open while you use the
+[local dashboard](http://127.0.0.1:8765/). Press **Control-C** there to stop it.
 
-**Load local report** reads the cached records without contacting AWS.
+Pick an environment and dates, then click **Sync from CloudWatch**. The
+dashboard uses the Mac's AWS CLI v2 and the `lapkritinis-admin` aws-vault
+profile. Complete MFA in the launcher's Terminal window if prompted.
+
+**Load local report** works offline. Dates are inclusive in Europe/Vilnius time.
 Syncing the same dates again picks up newly arrived events and skips duplicates.
-Dates are inclusive in Europe/Vilnius time. The container uses the existing
-DuckDB file at `~/Library/Application Support/TerraHorse/storefront-logs.duckdb`
-on macOS. Stop the container with `scripts/storefront-logs-docker.sh down`.
-The cache stays on your Mac.
+The DuckDB cache is at
+`~/Library/Application Support/TerraHorse/storefront-logs.duckdb`. Pass
+`--database /path/to/storefront-logs.duckdb` to the launcher to use another file.
 
-## Run a standalone report
+## Run a standalone Markdown report
 
-The original command prints a Markdown report from CloudWatch for a specific
-date range. Install DuckDB in a Python environment to run it outside Docker.
+After running the launcher once, you can use its Python environment to print a
+Markdown report for a specific date range.
 
 ```bash
-analyzer_env=$(mktemp -d)
-python3 -m venv "$analyzer_env"
-"$analyzer_env/bin/python" -m pip install 'duckdb>=1.4,<2'
-"$analyzer_env/bin/python" scripts/analyze-storefront-logs.py \
-  --environment dev --from 2026-12-08 --to 2026-12-11
+"$HOME/Library/Caches/TerraHorse/storefront-logs-venv/bin/python" \
+  scripts/analyze-storefront-logs.py --environment dev --from 2026-12-08 --to 2026-12-11
 ```
-
-Pass `--web` to run the dashboard directly from that environment, or add
-`--database /path/to/storefront-logs.duckdb` to choose another dashboard cache.
 
 The report shows referrer hosts and missing referrers on successful content-page
 requests, slow pages with sample size and latency percentiles, HTTP and

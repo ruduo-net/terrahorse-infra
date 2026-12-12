@@ -9,7 +9,7 @@ import runpy
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import duckdb
 
@@ -54,16 +54,12 @@ class StorefrontLogsTest(unittest.TestCase):
     def test_follows_cli_tokens_even_on_empty_pages(self):
         sample = {"message": "{}"}
         pages = [json.dumps({"events": [], "NextToken": "resume"}), json.dumps({"events": [sample]})]
-        for use_vault, prefix in (
-            (True, ["aws-vault", "exec", "lapkritinis-admin", "--", "aws"]),
-            (False, ["aws"]),
-        ):
-            with self.subTest(use_vault=use_vault), patch.object(subprocess, "check_output", side_effect=pages) as run:
-                self.assertEqual(list(analyzer["cloudwatch_events"]("prod", DAY, DAY, use_vault=use_vault)), [sample])
-                first, second = (call.args[0] for call in run.call_args_list)
-                self.assertEqual(first[:len(prefix) + 2], prefix + ["logs", "filter-log-events"])
-                self.assertIn("arn:aws:logs:eu-north-1:462432303731:log-group:/terrahorse/prod/storefront", first)
-                self.assertEqual(second, first + ["--starting-token", "resume"])
+        with patch.object(subprocess, "check_output", side_effect=pages) as run:
+            self.assertEqual(list(analyzer["cloudwatch_events"]("prod", DAY, DAY)), [sample])
+        first, second = (call.args[0] for call in run.call_args_list)
+        self.assertEqual(first[:5], ["aws-vault", "exec", "lapkritinis-admin", "--", "aws"])
+        self.assertIn("arn:aws:logs:eu-north-1:462432303731:log-group:/terrahorse/prod/storefront", first)
+        self.assertEqual(second, first + ["--starting-token", "resume"])
 
     def test_projects_only_safe_fields(self):
         referrer = f"https://www.google.lt/search?q={PRIVATE}"
@@ -108,6 +104,7 @@ class StorefrontLogsTest(unittest.TestCase):
 
     def test_dashboard_sync_is_idempotent_and_reports_are_local(self):
         cache_type = analyzer["LocalReports"]
+        cloudwatch = cache_type.load.__globals__
         start, _ = analyzer["date_bounds"](DAY, DAY)
         entry = access("/lt", "https://www.google.lt/")
         entry.update(timestamp=start, eventId="evt-1")
@@ -115,29 +112,31 @@ class StorefrontLogsTest(unittest.TestCase):
         paid.update(timestamp=start + 1, eventId="evt-2")
         with tempfile.TemporaryDirectory() as folder:
             database = Path(folder) / "storefront.duckdb"
-            cloudwatch = Mock(side_effect=lambda *_: iter([entry, paid]))
-            cache = cache_type(duckdb, database, cloudwatch)
-            self.assertEqual(cache.load("dev", DAY, DAY, sync=True)["fetched"], 2)
-            self.assertEqual(cache.load("dev", DAY, DAY, sync=True)["fetched"], 2)
+            cache = cache_type(duckdb, database)
+            with patch.dict(cloudwatch, {"cloudwatch_events": lambda *_: iter([entry, paid])}):
+                self.assertEqual(cache.load("dev", DAY, DAY, sync=True)["fetched"], 2)
+                self.assertEqual(cache.load("dev", DAY, DAY, sync=True)["fetched"], 2)
 
-            cloudwatch.reset_mock()
-            cache = cache_type(duckdb, database, cloudwatch)
-            result = cache.load("dev", DAY, DAY)
-            self.assertEqual(result["fetched"], 2)
-            self.assertEqual(result["summary"]["paid"], 1)
-            self.assertEqual(result["traffic"], [(DAY.isoformat(), 1, 0)])
-            self.assertTrue(result["last_sync"])
-            self.assertEqual(cache.load("prod", DAY, DAY)["fetched"], 0)
-            cloudwatch.assert_not_called()
+            def fail_if_called(*_):
+                raise AssertionError("A local report must not read CloudWatch.")
+
+            with patch.dict(cloudwatch, {"cloudwatch_events": fail_if_called}):
+                cache = cache_type(duckdb, database)
+                result = cache.load("dev", DAY, DAY)
+                self.assertEqual(result["fetched"], 2)
+                self.assertEqual(result["summary"]["paid"], 1)
+                self.assertEqual(result["traffic"], [(DAY.isoformat(), 1, 0)])
+                self.assertTrue(result["last_sync"])
+                self.assertEqual(cache.load("prod", DAY, DAY)["fetched"], 0)
 
             def interrupted(*_):
                 yield {**entry, "eventId": "evt-not-committed"}
                 raise RuntimeError("interrupted sync")
 
-            cloudwatch.side_effect = interrupted
-            with self.assertRaises(RuntimeError):
-                cache.load("dev", DAY, DAY, sync=True)
-            self.assertEqual(cache.load("dev", DAY, DAY)["fetched"], 2)
+            with patch.dict(cloudwatch, {"cloudwatch_events": interrupted}):
+                with self.assertRaises(RuntimeError):
+                    cache.load("dev", DAY, DAY, sync=True)
+                self.assertEqual(cache.load("dev", DAY, DAY)["fetched"], 2)
 
     def test_empty_log_group_is_reported(self):
         output = io.StringIO()
@@ -180,9 +179,10 @@ class StorefrontLogsTest(unittest.TestCase):
         cache_type = analyzer["LocalReports"]
         with tempfile.TemporaryDirectory() as folder:
             database = Path(folder) / "storefront.duckdb"
-            cache = cache_type(duckdb, database, lambda *_: iter(records))
-            cache.load("dev", DAY, next_day, sync=True)
-            cache.load("dev", DAY, next_day, sync=True)
+            cache = cache_type(duckdb, database)
+            with patch.dict(cache_type.load.__globals__, {"cloudwatch_events": lambda *_: iter(records)}):
+                cache.load("dev", DAY, next_day, sync=True)
+                cache.load("dev", DAY, next_day, sync=True)
             result = cache.load("dev", DAY, DAY)
             self.assertEqual(result["summary"]["requests"], 5)
             keys = {timestamp - start: key for key, timestamp, _ in result["journeys"]}
