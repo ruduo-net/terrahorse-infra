@@ -3,7 +3,6 @@
 
 import argparse
 from datetime import date, datetime, time, timedelta
-from functools import partial
 import hmac
 import json
 import math
@@ -65,11 +64,10 @@ def date_bounds(first, last):
     return int(start.timestamp() * 1000), int(end.timestamp() * 1000) - 1
 
 
-def cloudwatch_events(environment, first, last, *, use_vault=True):
+def cloudwatch_events(environment, first, last):
     start, end = date_bounds(first, last)
-    aws = ["aws-vault", "exec", "lapkritinis-admin", "--", "aws"] if use_vault else ["aws"]
-    command = aws + [
-        "logs", "filter-log-events",
+    command = [
+        "aws-vault", "exec", "lapkritinis-admin", "--", "aws", "logs", "filter-log-events",
         "--region", "eu-north-1", "--log-group-identifier", LOG_GROUP_ARN.format(environment=environment),
         "--start-time", str(start), "--end-time", str(end), "--max-items", "5000",
         "--output", "json", "--no-cli-pager",
@@ -351,10 +349,9 @@ def analyze(duckdb, events, environment, first, last):
 
 
 class LocalReports:
-    def __init__(self, duckdb, database, fetch_events=cloudwatch_events):
+    def __init__(self, duckdb, database):
         self.duckdb = duckdb
         self.database = database
-        self.fetch_events = fetch_events
         database.parent.mkdir(parents=True, exist_ok=True)
         with duckdb.connect(str(database)) as db:
             db.execute(f"""
@@ -384,7 +381,7 @@ class LocalReports:
                 if sync:
                     projection = folder / "logs.ndjson"
                     key = db.execute("SELECT key FROM checkout_keys").fetchone()[0]
-                    events = self.fetch_events(environment, first, last)
+                    events = cloudwatch_events(environment, first, last)
                     write_projection(events, projection, key, syncing=True)
                     db.execute(f"""
                         CREATE TEMP TABLE staged_logs AS SELECT *
@@ -434,12 +431,9 @@ def main():
     parser.add_argument("--from", dest="first", type=date.fromisoformat, metavar="YYYY-MM-DD")
     parser.add_argument("--to", dest="last", type=date.fromisoformat, metavar="YYYY-MM-DD")
     parser.add_argument("--web", action="store_true", help="Serve the analyzer as a local web dashboard")
-    parser.add_argument("--container", action="store_true", help="Use Docker dashboard networking and AWS authentication")
     parser.add_argument("--port", type=int, default=8765, help="Local dashboard port (default 8765)")
     parser.add_argument("--database", type=Path, default=default_database(), help="Local DuckDB cache path")
     args = parser.parse_args()
-    if args.container and not args.web:
-        parser.error("--container requires --web.")
     if not args.web and not valid_range(args.first, args.last):
         parser.error("Provide --from and --to in ascending order after 1970-01-01.")
     if not 1 <= args.port <= 65535:
@@ -458,9 +452,8 @@ def main():
             from storefront_log_dashboard import serve
 
             os.umask(0o077)
-            fetch_events = partial(cloudwatch_events, use_vault=not args.container)
-            cache = LocalReports(duckdb, args.database.expanduser(), fetch_events)
-            serve(args.port, cache.load, cache.journey, valid_range, container=args.container)
+            cache = LocalReports(duckdb, args.database.expanduser())
+            serve(args.port, cache.load, cache.journey, valid_range)
         else:
             print_report(load_report(args.environment, args.first, args.last))
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError, duckdb.Error) as error:
