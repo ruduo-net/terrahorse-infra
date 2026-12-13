@@ -19,8 +19,8 @@ it uses to deploy and verify a release. The base settings are in
 
 ## Optional storefront apps
 
-`aws/ec2-apps.tf` derives the SSM configuration and Kamal settings from three
-independent selections. Dev selects all three. Production selects only the editor.
+`aws/ec2-apps.tf` derives the SSM configuration and Kamal settings from four
+independent selections. Dev selects all four. Production selects only the editor.
 
 - A hostname in `cloudflare_editor_hostnames` selects the Product Editor and
   enables storefront preview framing. This map also controls editor DNS and routing.
@@ -30,14 +30,36 @@ independent selections. Dev selects all three. Production selects only the edito
 - `enable_invoices` gives the web container its invoice bucket and read-only
   credential mount. Bucket creation alone does not activate invoicing.
   Hosted [invoice credentials](invoice-dev.md) and app support remain dev-only.
+- `enable_customer_accounts` selects [email sign-in and profiles](#customer-accounts)
+  for the web container.
 
-The two flags live in `aws/ec2-locals.tf`. Before changing selections, check
+The three flags live in `aws/ec2-locals.tf`. Before changing selections, check
 the host settings and origin ports, provider endpoints and credentials. The web
 repository's dev release workflow separately syncs editor secrets and reconciles
 invoices. Coordinate those steps before disabling either capability.
 
-Run `python3 scripts/storefront-apps.test.py` to check all eight combinations
+Run `python3 scripts/storefront-apps.test.py` to check all 16 combinations
 with Terraform and jq using synthetic configuration.
+
+## Customer accounts
+
+Before enabling accounts, an administrator must provision two SSM `SecureString`
+parameters under `/terrahorse/<environment>/ec2/`. Set `SALEOR_ACCOUNT_APP_TOKEN`
+to the token of a dedicated Saleor app with only `MANAGE_USERS`. Set
+`ACCOUNT_HMAC_KEY` to a unique random key of at least 32 characters per environment.
+Keep both values out of Terraform, command output and logs.
+
+When enabled, Terraform sets `account_redis_url` to `redis://cache:6379/3` in
+Kamal's host settings. The storefront renderer supplies the two secrets,
+`CUSTOMER_ACCOUNTS_ENABLED=true` and `ACCOUNT_REDIS_URL` to the web role only.
+Account codes use the existing SMTP relay. Google sign-in and SMS verification
+remain disabled.
+
+On the existing dev host, install `scripts/render-storefront-env.sh` as
+`/usr/local/sbin/terrahorse-render-storefront-env`, add `account_redis_url`
+with the value above to `/etc/terrahorse/kamal/storefront.json` and deploy.
+To disable accounts, set `enable_customer_accounts` to `false` for future hosts,
+remove `account_redis_url` from the existing host settings and deploy again.
 
 ## Storefront HSTS trial
 

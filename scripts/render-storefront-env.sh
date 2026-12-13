@@ -25,6 +25,9 @@ aws ssm get-parameter --region "$region" --name "$prefix/config" \
   --query Parameter.Value --output text > "$scratch/config.json"
 
 set -- SALEOR_COMMERCE_APP_TOKEN COMMERCE_EVENT_HMAC_KEY MONTONIO_ACCESS_KEY MONTONIO_SECRET_KEY EMAIL_URL
+if jq -e 'has("account_redis_url")' "$settings" >/dev/null; then
+  set -- "$@" SALEOR_ACCOUNT_APP_TOKEN ACCOUNT_HMAC_KEY
+fi
 secrets=$(printf '%s\n' "$@" | jq -Rsc 'split("\n")[:-1]')
 for name in "$@"; do
   shift
@@ -52,7 +55,13 @@ jq -er --argjson secrets "$secrets" --slurpfile parameters "$scratch/secrets.jso
    "SALEOR_VENIPAK_PARCEL_LOCKER_METHOD_ID", "SALEOR_VENIPAK_COURIER_METHOD_ID",
    "DEFAULT_FROM_EMAIL", "EMAIL_FROM_NAME", "LOG_LEVEL"] + $settings[0].extra_env_keys)[] as $key |
    entry($key; $config[$key])),
-  ($secrets[] as $key | entry($key; $credentials[$key]))
+  ($secrets[] as $key | entry($key; $credentials[$key])),
+  (if $settings[0] | has("account_redis_url") then
+    if ($credentials.ACCOUNT_HMAC_KEY | length) < 32 then error("invalid account key") else
+      entry("ACCOUNT_REDIS_URL"; $settings[0].account_redis_url),
+      entry("CUSTOMER_ACCOUNTS_ENABLED"; "true")
+    end
+  else empty end)
 ' "$scratch/config.json" > "$scratch/web.env"
 
 chgrp docker "$scratch/web.env"
