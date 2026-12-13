@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Storefront analytics · TerraHorse</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#overview"><span class="brand-mark" aria-hidden="true">T</span> TerraHorse</a>
+      <nav aria-label="Report sections">
+        <a href="#traffic">Traffic</a>
+        <a href="#performance">Performance</a>
+        <a href="#checkout">Checkout</a>
+        <a href="#journey">Journeys</a>
+      </nav>
+      <span class="local-state"><span aria-hidden="true"></span> Local workspace</span>
+    </div>
+  </header>
+
+  <main id="overview">
+    <div class="hero">
+      <div>
+        <p class="eyebrow">Storefront operations</p>
+        <h1>Storefront analytics</h1>
+      </div>
+      <div class="data-source"><span>CloudWatch</span><i aria-hidden="true"></i><span>DuckDB</span></div>
+    </div>
+
+    <form class="controls" id="filters">
+      <div class="field environment">
+        <label for="environment">Environment</label>
+        <select id="environment" name="environment">
+          <option value="dev">Development</option>
+          <option value="prod">Production</option>
+        </select>
+      </div>
+      <div class="field"><label for="first">From</label><input id="first" name="first" type="date" required></div>
+      <div class="field"><label for="last">Through</label><input id="last" name="last" type="date" required></div>
+      <div class="actions">
+        <button class="button secondary" type="submit" value="report">Load local report</button>
+        <button class="button primary" type="submit" value="sync">Sync from CloudWatch</button>
+      </div>
+      <div class="controls-footer">
+        <div class="presets" role="group" aria-label="Recent date ranges">
+          <button type="button" data-days="7" aria-pressed="true">Last 7 days</button>
+          <button type="button" data-days="30" aria-pressed="false">Last 30 days</button>
+        </div>
+        <p id="cache-state">Vilnius time</p>
+      </div>
+    </form>
+    <p id="notice" class="notice" role="status" aria-live="polite"></p>
+
+    <div class="metrics" aria-label="Key metrics">
+      <article class="metric"><p>HTTP requests</p><strong id="requests">—</strong><small>Inbound storefront traffic</small></article>
+      <article class="metric"><p>Page loads</p><strong id="page-views">—</strong><small>Successful page requests</small></article>
+      <article class="metric"><p>Server errors</p><strong id="server-errors">—</strong><small id="error-rate">HTTP 5xx responses</small></article>
+      <article class="metric"><p>Paid checkouts</p><strong id="paid">—</strong><small>Distinct logged checkouts</small></article>
+    </div>
+
+    <section class="section" id="traffic" aria-labelledby="traffic-title">
+      <div class="section-heading"><h2 id="traffic-title">Traffic</h2><p id="report-range"></p></div>
+      <div class="panels traffic-panels">
+        <article class="panel">
+          <div class="panel-heading"><h3>Request volume</h3><span id="bucket">Requests</span></div>
+          <div id="trend"><p class="empty">Sync a date range to see traffic over time.</p></div>
+          <details id="trend-details" hidden><summary>View daily or grouped counts</summary><div id="trend-table"></div></details>
+        </article>
+        <article class="panel">
+          <div class="panel-heading"><h3>Traffic sources</h3></div>
+          <div id="sources"><p class="empty">No cached referrer data.</p></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="performance" aria-labelledby="performance-title">
+      <div class="section-heading"><h2 id="performance-title">Performance</h2></div>
+      <div class="panels">
+        <article class="panel"><div class="panel-heading"><h3>Slow pages</h3></div><div id="slow"></div></article>
+        <article class="panel"><div class="panel-heading"><h3>HTTP errors</h3></div><div id="http"></div></article>
+      </div>
+      <article class="panel stacked"><div class="panel-heading"><h3>Application warnings and errors</h3></div><div id="operational"></div></article>
+    </section>
+
+    <section class="section" id="checkout" aria-labelledby="checkout-title">
+      <div class="section-heading"><h2 id="checkout-title">Checkout</h2><p id="checkout-views"></p></div>
+      <div class="panels">
+        <article class="panel">
+          <div class="panel-heading"><h3>Checkout milestones</h3></div>
+          <div id="milestones"></div>
+          <p class="panel-note">Distinct checkouts observed at each stage. A checkout can appear in more than one outcome.</p>
+        </article>
+        <article class="panel"><div class="panel-heading"><h3>Delivery choices</h3></div><div id="delivery"></div></article>
+      </div>
+      <article class="panel stacked"><div class="panel-heading"><h3>Checkout events</h3></div><div id="checkout-events"></div></article>
+    </section>
+
+    <section class="section" id="journey" aria-labelledby="journey-title">
+      <div class="section-heading"><h2 id="journey-title">Checkout journeys</h2><p>Europe/Vilnius time</p></div>
+      <article class="panel journey-panel">
+        <div class="field journey-picker">
+          <label for="checkout-picker">Choose a checkout</label>
+          <select id="checkout-picker" disabled></select>
+        </div>
+        <p id="journey-status" class="empty" role="status">Sync a date range to find checkout journeys.</p>
+        <div id="journey-detail"></div>
+      </article>
+    </section>
+  </main>
+</body>
+</html>
