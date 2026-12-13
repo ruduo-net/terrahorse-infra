@@ -14,8 +14,30 @@ endpoint before deploying with the new setting.
 
 Kamal reads non-secret runtime settings from `/terrahorse/<environment>/ec2/config`
 in AWS Systems Manager Parameter Store. GitHub Actions receives the settings
-it uses to deploy and verify a release. The base settings and optional editor
-settings are in `aws/ec2-parameters.tf`.
+it uses to deploy and verify a release. The base settings are in
+`aws/ec2-parameters.tf`.
+
+## Optional storefront apps
+
+`aws/ec2-apps.tf` derives the SSM configuration and Kamal settings from three
+independent selections. Dev selects all three. Production selects only the editor.
+
+- A hostname in `cloudflare_editor_hostnames` selects the Product Editor and
+  enables storefront preview framing. This map also controls editor DNS and routing.
+- `enable_shipment_operator` selects the shipment role and its routes. Both
+  operator roles use the Dashboard API URL as their public Saleor endpoint.
+  Each connects to Saleor privately through the storefront's API endpoint.
+- `enable_invoices` gives the web container its invoice bucket and read-only
+  credential mount. Bucket creation alone does not activate invoicing.
+  Hosted [invoice credentials](invoice-dev.md) and app support remain dev-only.
+
+The two flags live in `aws/ec2-locals.tf`. Before changing selections, check
+the host settings and origin ports, provider endpoints and credentials. The web
+repository's dev release workflow separately syncs editor secrets and reconciles
+invoices. Coordinate those steps before disabling either capability.
+
+Run `python3 scripts/storefront-apps.test.py` to check all eight combinations
+with Terraform and jq using synthetic configuration.
 
 ## Storefront HSTS trial
 

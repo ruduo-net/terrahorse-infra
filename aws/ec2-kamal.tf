@@ -1,9 +1,7 @@
 locals {
   kamal_storefront_settings = {
-    for environment, config in local.ec2_environments : environment => {
+    for environment, config in local.ec2_environments : environment => merge(local.kamal_app_settings[environment], {
       region              = data.aws_region.current.region
-      editor_host         = local.cloudflare_tunnels[environment].editor_hostname
-      shipment_enabled    = config.enable_shipment_operator
       parameter_prefix    = "/${local.account_name}/${environment}/ec2"
       role_prefix         = "arn:aws:sts::${data.aws_caller_identity.current.account_id}:assumed-role/${aws_iam_role.ec2[environment].name}/"
       env_file            = "/run/terrahorse-storefront/web.env"
@@ -23,11 +21,7 @@ locals {
           "MONTONIO_SHIPPING_API_URL",
         ] : name => local.ec2_runtime_config["aws-${environment}"][name]
       }
-      extra_env_keys = concat(
-        local.cloudflare_tunnels[environment].editor_hostname != null ? ["NUXT_PUBLIC_PRODUCT_EDITOR_URL", "SALEOR_DASHBOARD_URL"] : [],
-        contains(keys(local.deployment_environment_config["aws-${environment}"]), "INVOICE_S3_BUCKET") ? ["INVOICE_S3_BUCKET"] : [],
-      )
-    }
+    })
   }
 
   kamal_host_sources = {

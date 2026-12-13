@@ -13,6 +13,7 @@ locals {
       storefront_runtime_environment    = "preview"
       initialize_data_volume            = false
       enable_shipment_operator          = true
+      enable_invoices                   = true
       refresh_on_launch_template_change = false
       database_owned_runtime_parameters = toset([
         "SALEOR_CATALOG_APP_TOKEN",
@@ -32,6 +33,7 @@ locals {
       storefront_runtime_environment    = "production"
       initialize_data_volume            = true
       enable_shipment_operator          = false
+      enable_invoices                   = false
       refresh_on_launch_template_change = true
       database_owned_runtime_parameters = toset([])
     }

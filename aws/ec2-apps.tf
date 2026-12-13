@@ -1,0 +1,46 @@
+locals {
+  storefront_deployments = {
+    for environment, config in local.storefront_config : environment => {
+      config           = config
+      editor_host      = local.cloudflare_tunnels[environment].editor_hostname
+      shipment_enabled = local.ec2_environments[environment].enable_shipment_operator
+      invoices_enabled = local.ec2_environments[environment].enable_invoices
+    }
+  }
+
+  deployment_environment_config = {
+    for environment, app in local.storefront_deployments : "aws-${environment}" => merge(
+      app.config,
+      app.editor_host != null || app.shipment_enabled ? {
+        NUXT_PUBLIC_SALEOR_API_URL = app.config.SALEOR_DASHBOARD_API_URL
+      } : {},
+      app.editor_host != null ? {
+        NUXT_PUBLIC_PRODUCT_EDITOR_URL            = "https://${app.editor_host}"
+        NUXT_PUBLIC_PRODUCT_EDITOR_STOREFRONT_URL = app.config.NUXT_PUBLIC_SITE_URL
+        SALEOR_EDITOR_API_URL                     = app.config.SALEOR_API_URL
+        SALEOR_ALLOWED_CLIENT_HOSTS               = "${app.config.SALEOR_ALLOWED_CLIENT_HOSTS},${app.editor_host}"
+        OPENAI_PRODUCT_EDITOR_MODEL               = "gpt-6-astra"
+        EDITOR_GITHUB_REPOSITORY                  = "${local.github_owner}/${local.github_repository}"
+        EDITOR_CODEX_LOGIN                        = "chatgpt-codex-connector"
+      } : {},
+      app.shipment_enabled ? {
+        SALEOR_OPERATOR_API_URL      = app.config.SALEOR_API_URL
+        SHIPMENT_OPERATOR_PUBLIC_URL = app.config.NUXT_PUBLIC_SITE_URL
+      } : {},
+      app.invoices_enabled ? {
+        INVOICE_S3_BUCKET = local.invoice_bucket_names[environment]
+      } : {},
+    )
+  }
+
+  kamal_app_settings = {
+    for environment, app in local.storefront_deployments : environment => {
+      editor_host      = app.editor_host
+      shipment_enabled = app.shipment_enabled
+      extra_env_keys = concat(
+        app.editor_host != null ? ["NUXT_PUBLIC_PRODUCT_EDITOR_URL", "SALEOR_DASHBOARD_URL"] : [],
+        app.invoices_enabled ? ["INVOICE_S3_BUCKET"] : [],
+      )
+    }
+  }
+}
