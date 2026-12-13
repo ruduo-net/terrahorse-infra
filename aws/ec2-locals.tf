@@ -14,6 +14,7 @@ locals {
       initialize_data_volume            = false
       enable_shipment_operator          = true
       enable_invoices                   = true
+      enable_customer_accounts          = true
       refresh_on_launch_template_change = false
       database_owned_runtime_parameters = toset([
         "SALEOR_CATALOG_APP_TOKEN",
@@ -34,6 +35,7 @@ locals {
       initialize_data_volume            = true
       enable_shipment_operator          = false
       enable_invoices                   = false
+      enable_customer_accounts          = false
       refresh_on_launch_template_change = true
       database_owned_runtime_parameters = toset([])
     }

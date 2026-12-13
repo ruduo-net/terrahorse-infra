@@ -51,11 +51,15 @@ def evaluate(directory, cases):
         "invoice_bucket_names": {name: f"invoices-{name}" for name in cases},
         "cloudflare_tunnels": {
             name: {"editor_hostname": "editor.example" if editor else None}
-            for name, (editor, _, _) in cases.items()
+            for name, (editor, _, _, _) in cases.items()
         },
         "ec2_environments": {
-            name: {"enable_shipment_operator": shipment, "enable_invoices": invoices}
-            for name, (_, shipment, invoices) in cases.items()
+            name: {
+                "enable_shipment_operator": shipment,
+                "enable_invoices": invoices,
+                "enable_customer_accounts": accounts,
+            }
+            for name, (_, shipment, invoices, accounts) in cases.items()
         },
     }
     (directory / "apps.tf").symlink_to(ROOT / "aws/ec2-apps.tf")
@@ -70,21 +74,26 @@ def evaluate(directory, cases):
 
 class StorefrontAppsTest(unittest.TestCase):
     def test_independent_apps(self):
-        cases = {f"shop-{i}": flags for i, flags in enumerate(product([False, True], repeat=3))}
+        cases = {f"shop-{i}": flags for i, flags in enumerate(product([False, True], repeat=4))}
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             configs, settings = evaluate(directory, cases)
-            for name, (editor, shipment, invoices) in cases.items():
-                with self.subTest(editor=editor, shipment=shipment, invoices=invoices):
+            for name, (editor, shipment, invoices, accounts) in cases.items():
+                with self.subTest(editor=editor, shipment=shipment, invoices=invoices, accounts=accounts):
                     config = configs[f"aws-{name}"]
                     extra = ["NUXT_PUBLIC_PRODUCT_EDITOR_URL", "SALEOR_DASHBOARD_URL"] if editor else []
                     if invoices:
                         extra.append("INVOICE_S3_BUCKET")
-                    self.assertEqual(settings[name], {
+                    expected = {
                         "editor_host": "editor.example" if editor else None,
                         "shipment_enabled": shipment,
                         "extra_env_keys": extra,
-                    })
+                    }
+                    if accounts:
+                        expected["account_redis_url"] = "redis://cache:6379/3"
+                    self.assertEqual(settings[name], expected)
+                    self.assertNotIn("ACCOUNT_REDIS_URL", config)
+                    self.assertNotIn("CUSTOMER_ACCOUNTS_ENABLED", config)
                     self.assertEqual(config.get("INVOICE_S3_BUCKET"), f"invoices-{name}" if invoices else None)
                     self.assertEqual("NUXT_PUBLIC_SALEOR_API_URL" in config, editor or shipment)
                     self.assertEqual("NUXT_PUBLIC_PRODUCT_EDITOR_URL" in config, editor)

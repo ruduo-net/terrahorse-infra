@@ -5,6 +5,7 @@ locals {
       editor_host      = local.cloudflare_tunnels[environment].editor_hostname
       shipment_enabled = local.ec2_environments[environment].enable_shipment_operator
       invoices_enabled = local.ec2_environments[environment].enable_invoices
+      accounts_enabled = local.ec2_environments[environment].enable_customer_accounts
     }
   }
 
@@ -34,13 +35,13 @@ locals {
   }
 
   kamal_app_settings = {
-    for environment, app in local.storefront_deployments : environment => {
+    for environment, app in local.storefront_deployments : environment => merge({
       editor_host      = app.editor_host
       shipment_enabled = app.shipment_enabled
       extra_env_keys = concat(
         app.editor_host != null ? ["NUXT_PUBLIC_PRODUCT_EDITOR_URL", "SALEOR_DASHBOARD_URL"] : [],
         app.invoices_enabled ? ["INVOICE_S3_BUCKET"] : [],
       )
-    }
+    }, app.accounts_enabled ? { account_redis_url = "redis://cache:6379/3" } : {})
   }
 }
