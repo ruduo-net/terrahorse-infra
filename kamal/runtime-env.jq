@@ -1,6 +1,8 @@
+def valid_value:
+  type == "string" and length > 0 and (explode | all(. != 0 and . != 10 and . != 13));
 def env:
   to_entries[] | .key as $key | .value |
-  if type == "string" and length > 0 and (explode | all(. != 0 and . != 10 and . != 13))
+  if valid_value
   then "\($key)=\(.)"
   else error("invalid configuration for \($key)") end;
 def require_keys($keys):
@@ -10,11 +12,34 @@ def common_role:
 def private_api($url):
   if $url == "https://api:8443/graphql/" then $url else error("invalid private Saleor endpoint") end;
 
+def storefront($settings; $secrets):
+  . as $config |
+  if any($settings.endpoints | to_entries[]; $config[.key] != .value)
+  then error("unexpected storefront endpoints") else . end |
+  require_keys(["NUXT_PUBLIC_SITE_URL", "NUXT_PUBLIC_I18N_BASE_URL",
+    "SALEOR_API_URL", "SALEOR_CHANNEL", "SALEOR_STOCK_AVAILABILITY_MODE",
+    "SALEOR_STOCK_COUNTRY_CODE", "SALEOR_PAYMENT_GATEWAY_ID", "SALEOR_PAYMENT_APP_ID",
+    "PAYMENT_CALLBACK_ORIGIN", "MONTONIO_SHIPPING_API_URL", "MONTONIO_PAYMENTS_API_URL",
+    "SALEOR_VENIPAK_PARCEL_LOCKER_METHOD_ID", "SALEOR_VENIPAK_COURIER_METHOD_ID",
+    "DEFAULT_FROM_EMAIL", "EMAIL_FROM_NAME", "LOG_LEVEL"] + $settings.extra_env_keys) +
+  ($secrets | require_keys($ARGS.positional)) +
+  (if $settings | has("account_redis_url") then
+    if ($secrets.ACCOUNT_HMAC_KEY | length) < 32 then error("invalid account key") else
+      {ACCOUNT_REDIS_URL: $settings.account_redis_url, CUSTOMER_ACCOUNTS_ENABLED: "true"}
+    end
+  else {} end);
+
 . as $config |
 ($response[0] // {}) |
-if (.InvalidParameters // []) == [] then . else error("missing runtime parameters") end |
+if $service != "dashboard" and .InvalidParameters != []
+then error("missing runtime parameters") else . end |
 [.Parameters[]? | {key: (.Name | split("/") | last), value: .Value}] | from_entries as $secrets |
-(if $service == "db" then
+# Check requested keys before interpolation can turn a missing value into text.
+if any($ARGS.positional[]; $secrets[.] | valid_value | not)
+then error("invalid runtime parameter") else . end |
+(if $service == "web" then
+  $config | storefront($ARGS.named.settings[0]; $secrets)
+elif $service == "db" then
   { POSTGRES_USER: "saleor", POSTGRES_DB: "saleor" } + ($secrets | require_keys(["POSTGRES_PASSWORD"]))
 elif $service == "saleor" then
   ($secrets | require_keys(["SECRET_KEY", "EMAIL_URL"])) +

@@ -32,6 +32,7 @@ SECRETS = {
 def render(directory, role, config):
     response = directory / "response.json"
     response.write_text(json.dumps({
+        "InvalidParameters": [],
         "Parameters": [{"Name": f"/test/{key}", "Value": "fixture"} for key in SECRETS[role]]
     }))
     lines = subprocess.check_output(
