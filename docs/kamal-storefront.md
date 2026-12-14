@@ -12,10 +12,20 @@ in the environment's configuration only when notifications must go to a differen
 public HTTPS origin. If you change that origin, update the existing host's pinned
 endpoint before deploying with the new setting.
 
-Kamal reads non-secret runtime settings from `/terrahorse/<environment>/ec2/config`
-in AWS Systems Manager Parameter Store. GitHub Actions receives the settings
-it uses to deploy and verify a release. The base settings are in
-`aws/ec2-parameters.tf`.
+Kamal reads `/terrahorse/<environment>/ec2/config` once per render from AWS
+Systems Manager Parameter Store. Every selected service uses that same snapshot
+of the non-secret settings from `aws/ec2-parameters.tf`. Each role still fetches
+only its required secrets. While holding the deployment lock, Kamal stages all
+selected environment files in a private directory. If any read or validation
+fails, the previous files stay in place. After validation, Kamal replaces each
+file individually.
+
+Terraform provisions the renderer on new hosts. Existing hosts retain their
+installed files across launch template changes. Roll out `kamal/runtime-env.jq`
+to `/etc/terrahorse/kamal/runtime-env.jq` before updating
+`/usr/local/sbin/terrahorse-render-kamal-env` from `scripts/render-kamal-env.sh`.
+The new renderer handles the web role directly. Run
+`python3 scripts/render-kamal-env.test.py` to check rendering with local fixtures.
 
 ## Optional storefront apps
 
@@ -55,9 +65,9 @@ Kamal's host settings. The storefront renderer supplies the two secrets,
 Account codes use the existing SMTP relay. Google sign-in and SMS verification
 remain disabled.
 
-On the existing dev host, install `scripts/render-storefront-env.sh` as
-`/usr/local/sbin/terrahorse-render-storefront-env`, add `account_redis_url`
-with the value above to `/etc/terrahorse/kamal/storefront.json` and deploy.
+On an existing host with the current renderer, add `account_redis_url` with
+the value above to `/etc/terrahorse/kamal/storefront.json` and deploy through
+the release pipeline.
 To disable accounts, set `enable_customer_accounts` to `false` for future hosts,
 remove `account_redis_url` from the existing host settings and deploy again.
 
