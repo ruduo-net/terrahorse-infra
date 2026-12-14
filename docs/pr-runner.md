@@ -79,6 +79,8 @@ The runners are available only while
 Docker Desktop and the Mac are running; GitHub queues matching checks while
 they are offline. The Application volume retains the Node toolchain, npm
 downloads, and matching Playwright browsers between PRs.
+The Application runner also needs `jq` for the invoice tests, which run
+the deployment scripts with a simulated AWS CLI.
 
 ## First start
 
@@ -110,6 +112,20 @@ Later starts do not need registration tokens:
 ```sh
 ./scripts/start-pr-runner.sh
 ```
+
+The startup script keeps existing containers. To update the Application
+runner on the same Mac, build its image and wait for `terrahorse-m4-app`
+to be idle in GitHub Actions before recreating just that service.
+Compose reuses its registration and cache volume.
+
+```sh
+docker compose --project-name terrahorse-pr-runner -f compose.ci-runner.yml build application-runner
+# Once the runner is idle:
+docker compose --project-name terrahorse-pr-runner -f compose.ci-runner.yml up -d --no-deps --no-build --force-recreate application-runner
+docker compose --project-name terrahorse-pr-runner -f compose.ci-runner.yml exec -T application-runner jq --version
+```
+
+Confirm that the same runner is online before retrying the failed check.
 
 To pause PR jobs, run
 `docker compose --project-name terrahorse-pr-runner -f compose.ci-runner.yml stop`.
