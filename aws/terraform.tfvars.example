@@ -1,2 +1,5 @@
 cloudflare_account_id = "replace-with-cloudflare-account-id"
 cloudflare_api_token  = "replace-with-sensitive-cloudflare-api-token"
+
+# Optional. Use the store.id verified through the shipping API for each deployment.
+montonio_shipping_store_ids = {}

@@ -110,6 +110,25 @@ class RenderKamalEnvTest(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
             self.assertNotIn("ACCOUNT_HMAC_KEY", path.read_text())
 
+    def test_tracking_store_is_optional_and_only_reaches_shipment(self):
+        self.render("apps")
+        key = "MONTONIO_SHIPPING_STORE_ID"
+        shipment = self.runtime / "shipment.env"
+        self.assertNotIn(key, shipment.read_text())
+        store_id = "11111111-2222-4333-8444-555555555555"
+        (self.root / "config").write_text(json.dumps({**CONFIG, key: store_id}))
+        self.render("all")
+        self.assertIn(f"{key}={store_id}", shipment.read_text().splitlines())
+        for path in [self.web, *self.runtime.iterdir()]:
+            if path != shipment:
+                self.assertNotIn(key, path.read_text())
+        previous = shipment.read_text()
+        for invalid in ("", "bad-id", None, store_id + "\nEXTRA=1"):
+            with self.subTest(invalid=invalid):
+                (self.root / "config").write_text(json.dumps({**CONFIG, key: invalid}))
+                self.render("apps", fail=True)
+                self.assertEqual(shipment.read_text(), previous)
+
     def test_late_failure_preserves_every_previous_file(self):
         self.render("all")
         files = [self.web, *self.runtime.iterdir()]

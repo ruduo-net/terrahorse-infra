@@ -83,6 +83,10 @@ http {
                 assert json.load(response) == {"path": "/en/shipment-operator",
                                                "host": "shipment.kamal", "authorization": "Bearer synthetic",
                                                "cookie": "synthetic=1"}
+            tracking = "/api/shipment-operator/tracking"
+            with request(3200, tracking, "POST") as response:
+                forwarded = json.load(response)
+                assert forwarded["path"] == tracking and forwarded["host"] == "shipment.kamal"
             with request(3100, "/health") as response:
                 assert json.load(response)["host"] == headers["Host"]
             for target, method, status in [("/graphql/", "GET", 404),
