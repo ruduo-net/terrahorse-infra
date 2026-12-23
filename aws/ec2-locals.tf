@@ -1,6 +1,5 @@
 locals {
   ec2_environments = {
-    # The existing volume predates release recording. Only seed the first recovery.
     dev = {
       name                              = "${local.account_name}-dev-host"
       instance_type                     = "t4g.small"
@@ -12,7 +11,7 @@ locals {
       desired_capacity                  = 1
       max_size                          = 1
       storefront_runtime_environment    = "preview"
-      recovery_seed                     = "release-19b7f5a-51301617565"
+      recovery_seed                     = null
       initialize_data_volume            = false
       enable_shipment_operator          = true
       enable_invoices                   = true
