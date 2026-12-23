@@ -80,5 +80,10 @@ elif $service == "shipment" then
     SALEOR_API_URL: private_api($config.SALEOR_OPERATOR_API_URL),
     SHIPMENT_OPERATOR_REDIS_URL: "redis://cache:6379/2",
     MONTONIO_SHIPPING_API_URL: "\($config.MONTONIO_SHIPPING_API_URL | rtrimstr("/"))/api/v2"
-  }
+  } + (if $config | has("MONTONIO_SHIPPING_STORE_ID") then
+    $config.MONTONIO_SHIPPING_STORE_ID as $id |
+    if ($id | type == "string" and test("^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"))
+    then {MONTONIO_SHIPPING_STORE_ID: $id}
+    else error("invalid Montonio shipping store ID") end
+  else {} end)
 else error("unknown runtime service: \($service)") end) | env

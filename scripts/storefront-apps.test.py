@@ -43,7 +43,7 @@ def render(directory, role, config):
     return dict(line.split("=", 1) for line in lines.splitlines())
 
 
-def evaluate(directory, cases):
+def evaluate(directory, cases, stores=None):
     # Only the production locals are loaded. The fixture has no providers or remote state.
     fixture = {
         "github_owner": "example",
@@ -65,6 +65,9 @@ def evaluate(directory, cases):
     }
     (directory / "apps.tf").symlink_to(ROOT / "aws/ec2-apps.tf")
     (directory / "fixture.tf.json").write_text(json.dumps({"locals": fixture}))
+    (directory / "stores.auto.tfvars.json").write_text(json.dumps({
+        "montonio_shipping_store_ids": stores or {}
+    }))
     result = subprocess.check_output(
         ["terraform", "console", "-no-color"], cwd=directory, text=True,
         input="jsonencode([local.deployment_environment_config, local.kamal_app_settings])\n",
@@ -74,6 +77,22 @@ def evaluate(directory, cases):
 
 
 class StorefrontAppsTest(unittest.TestCase):
+    def test_tracking_requires_a_selected_shipment_role_and_its_own_store(self):
+        cases = {
+            "first": (True, True, False, False),
+            "second": (False, True, False, False),
+            "disabled": (True, False, False, False),
+        }
+        store_id = "11111111-2222-4333-8444-555555555555"
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            configs, _ = evaluate(directory, cases, {"first": store_id, "disabled": store_id})
+            key = "MONTONIO_SHIPPING_STORE_ID"
+            self.assertEqual(render(directory, "shipment", configs["aws-first"])[key], store_id)
+            self.assertNotIn(key, render(directory, "editor", configs["aws-first"]))
+            self.assertNotIn(key, configs["aws-second"])
+            self.assertNotIn(key, configs["aws-disabled"])
+
     def test_independent_apps(self):
         cases = {f"shop-{i}": flags for i, flags in enumerate(product([False, True], repeat=4))}
         with tempfile.TemporaryDirectory() as temporary:

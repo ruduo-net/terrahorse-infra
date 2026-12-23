@@ -37,6 +37,8 @@ independent selections. Dev selects all four. Production selects only the editor
 - `enable_shipment_operator` selects the shipment role and its routes. Both
   operator roles use the Dashboard API URL as their public Saleor endpoint.
   Each connects to Saleor privately through the storefront's API endpoint.
+  Supply a verified store UUID in `montonio_shipping_store_ids` for each
+  deployment using [automatic tracking](shipment-dev.md#tracking-and-fulfillment).
 - `enable_invoices` gives the web container its invoice bucket and read-only
   credential mount. Bucket creation alone does not activate invoicing.
   Hosted [invoice credentials](invoice-dev.md) and app support remain dev-only.
