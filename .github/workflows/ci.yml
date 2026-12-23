@@ -17,6 +17,9 @@ jobs:
           for file in scripts/*.mjs; do node --check "$file"; done
           python3 -c 'import ast, pathlib; ast.parse(pathlib.Path("scripts/saleor-e2e.py").read_text())'
           python3 scripts/start-pr-runner.test.py
+          bash -n aws/tailscale/enroll.sh
+          bash -n aws/tailscale/deploy-shell.sh
+          python3 scripts/tailscale-deploy.test.py
           sh -n aws/invoice/install-dev-credentials.sh.tftpl
           bash -n aws/invoice/refresh-dev-credentials.sh
           python3 scripts/refresh-invoice-dev-credentials.test.py
