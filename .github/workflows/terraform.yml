@@ -7,6 +7,10 @@ on:
     branches: [main]
     paths:
       - "aws/**"
+      - "tailnet/**"
+      - "docs/tailscale-deploy.hujson"
+      - "scripts/tailnet-plans.test.py"
+      - "scripts/tailscale-plans.test.py"
       - ".github/workflows/terraform.yml"
 
 permissions:
@@ -45,3 +49,11 @@ jobs:
 
       - name: Check optional storefront apps
         run: python3 ../scripts/storefront-apps.test.py
+
+      - name: Validate tailnet configuration and mock federated identities
+        working-directory: tailnet
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false -input=false -lockfile=readonly
+          terraform validate -no-color
+          python3 ../scripts/tailnet-plans.test.py

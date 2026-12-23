@@ -2,12 +2,14 @@ locals {
   # The account issuer must outlive individual Tailscale deployments.
   enable_outbound_identity_federation = true
 
-  # Add public host and runner client IDs after configuring trust in Tailscale.
-  tailscale_deployments = {}
+  # Set an environment to true to enroll, then false to retire it before removal.
+  tailscale_enrollment = {}
 
-  tailscale_enabled = { for name, clients in local.tailscale_deployments : name => clients if clients.enabled }
+  tailscale_enabled = {
+    for name, parameter in data.aws_ssm_parameter.tailscale : name => jsondecode(parameter.insecure_value)
+  }
   tailscale_client_ids = flatten([
-    for clients in local.tailscale_deployments : [clients.host_client_id, clients.runner_client_id]
+    for clients in local.tailscale_enabled : [clients.host_client_id, clients.runner_client_id]
   ])
 }
 
@@ -21,6 +23,26 @@ resource "aws_iam_outbound_web_identity_federation" "account" {
 
 output "outbound_identity_issuer" {
   value = one(aws_iam_outbound_web_identity_federation.account[*].issuer_identifier)
+}
+
+# The tailnet stack publishes only public client IDs. Retirement must work
+# even after the corresponding identities and parameter have been removed.
+data "aws_ssm_parameter" "tailscale" {
+  for_each = { for name, enabled in local.tailscale_enrollment : name => enabled if enabled }
+
+  name            = "/${local.account_name}/tailscale/${each.key}/clients"
+  with_decryption = false
+
+  lifecycle {
+    postcondition {
+      condition = (
+        self.type == "String" &&
+        can(regex("^[A-Za-z0-9_-]+$", jsondecode(self.insecure_value).host_client_id)) &&
+        can(regex("^[A-Za-z0-9_-]+$", jsondecode(self.insecure_value).runner_client_id))
+      )
+      error_message = "Expected a String parameter with valid public client IDs."
+    }
+  }
 }
 
 data "aws_iam_policy_document" "tailscale" {
@@ -60,18 +82,16 @@ resource "aws_iam_role_policy" "tailscale" {
 
 # Apply the same enrollment to the running host and new members of its ASG.
 resource "aws_ssm_document" "tailscale" {
-  for_each = local.tailscale_deployments
+  for_each = local.tailscale_enrollment
 
   lifecycle {
     precondition {
       condition = (
         local.enable_outbound_identity_federation &&
         contains(keys(local.ec2_environments), each.key) &&
-        contains([true, false], each.value.enabled) &&
-        can(regex("^[A-Za-z0-9_-]+$", each.value.host_client_id)) &&
-        can(regex("^[A-Za-z0-9_-]+$", each.value.runner_client_id))
+        contains([true, false], each.value)
       )
-      error_message = "Use an existing deployment with federation enabled, a boolean enabled flag and valid public client IDs."
+      error_message = "Use existing deployments with federation enabled and boolean enrollment flags."
     }
 
     precondition {
@@ -95,8 +115,8 @@ resource "aws_ssm_document" "tailscale" {
           "export AWS_REGION='${data.aws_region.current.region}'",
           "role_prefix='arn:aws:sts::${data.aws_caller_identity.current.account_id}:assumed-role/${aws_iam_role.ec2[each.key].name}/'",
           "host_name='${local.ec2_environments[each.key].name}'",
-          "client_id='${each.value.host_client_id}'",
-          "enabled=${each.value.enabled}",
+          "client_id='${each.value ? local.tailscale_enabled[each.key].host_client_id : ""}'",
+          "enabled=${each.value}",
           "deploy_shell='${filebase64("${path.module}/tailscale/deploy-shell.sh")}'",
           file("${path.module}/tailscale/enroll.sh"),
         ]
@@ -106,7 +126,7 @@ resource "aws_ssm_document" "tailscale" {
 }
 
 resource "aws_ssm_association" "tailscale" {
-  for_each = local.tailscale_deployments
+  for_each = local.tailscale_enrollment
 
   name             = aws_ssm_document.tailscale[each.key].name
   document_version = aws_ssm_document.tailscale[each.key].latest_version

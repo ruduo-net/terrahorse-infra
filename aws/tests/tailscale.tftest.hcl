@@ -2,6 +2,20 @@ mock_provider "aws" {
   mock_data "aws_iam_policy_document" {
     defaults = { json = "{}" }
   }
+  override_data {
+    target = data.aws_ssm_parameter.tailscale["dev"]
+    values = {
+      type           = "String"
+      insecure_value = "{\"host_client_id\":\"dev-host\",\"runner_client_id\":\"dev-job\"}"
+    }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.tailscale["prod"]
+    values = {
+      type           = "String"
+      insecure_value = "{\"host_client_id\":\"prod-host\",\"runner_client_id\":\"prod-job\"}"
+    }
+  }
 }
 mock_provider "github" {}
 mock_provider "cloudflare" {}
@@ -29,11 +43,11 @@ run "account_issuer_and_selected_deployments" {
 
   assert {
     condition = (
-      keys(aws_ssm_association.tailscale) == keys(local.tailscale_deployments) &&
-      alltrue([for name, clients in local.tailscale_deployments :
+      keys(aws_ssm_association.tailscale) == keys(local.tailscale_enrollment) &&
+      alltrue([for name, enabled in local.tailscale_enrollment :
         one(one(aws_ssm_association.tailscale[name].targets).values) == "terrahorse-${name}-host" &&
-        strcontains(aws_ssm_document.tailscale[name].content, "client_id='${clients.host_client_id}'") &&
-        strcontains(aws_ssm_document.tailscale[name].content, "enabled=${clients.enabled}")
+        strcontains(aws_ssm_document.tailscale[name].content, "client_id='${enabled ? "${name}-host" : ""}'") &&
+        strcontains(aws_ssm_document.tailscale[name].content, "enabled=${enabled}")
       ])
     )
     error_message = "Target each selected host with its own enrollment or retirement document."
@@ -41,11 +55,14 @@ run "account_issuer_and_selected_deployments" {
 
   assert {
     condition = alltrue([for name in keys(local.ec2_environments) :
-      try(local.tailscale_deployments[name].enabled, false) ? (
+      try(local.tailscale_enrollment[name], false) ? (
+        data.aws_ssm_parameter.tailscale[name].name == "/terrahorse/tailscale/${name}/clients" &&
+        !data.aws_ssm_parameter.tailscale[name].with_decryption &&
         contains(keys(aws_iam_role_policy.tailscale), name) &&
         github_actions_environment_variable.tailscale[name].environment == "aws-${name}" &&
-        github_actions_environment_variable.tailscale[name].value == local.tailscale_deployments[name].runner_client_id
+        github_actions_environment_variable.tailscale[name].value == "${name}-job"
         ) : (
+        !contains(keys(data.aws_ssm_parameter.tailscale), name) &&
         !contains(keys(aws_iam_role_policy.tailscale), name) &&
         !contains(keys(github_actions_environment_variable.tailscale), name)
       )
