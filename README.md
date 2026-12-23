@@ -2,6 +2,8 @@
 
 The [local GitHub Actions runners](docs/pr-runner.md) run the web repository's
 credential-free PR checks and trusted deployment orchestration on a developer Mac.
+The [Tailscale SSH setup](docs/tailscale-deploy.md) prepares keyless release access
+for selected EC2 environments. Deployments continue through SSM until cutover.
 
 ## Host memory
 

@@ -3,3 +3,9 @@ cloudflare_api_token  = "replace-with-sensitive-cloudflare-api-token"
 
 # Optional. Use the store.id verified through the shipping API for each deployment.
 montonio_shipping_store_ids = {}
+
+# See docs/tailscale-deploy.md. Enable the account issuer before adding clients.
+enable_outbound_identity_federation = false
+tailscale_deployments = {
+  # dev = { host_client_id = "public-host-id", runner_client_id = "public-runner-id" }
+}

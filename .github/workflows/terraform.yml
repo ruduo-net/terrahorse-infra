@@ -40,5 +40,8 @@ jobs:
       - name: Validate configuration
         run: terraform validate -no-color
 
+      - name: Check Tailscale enrollment with mocked providers
+        run: terraform test -filter=tests/tailscale.tftest.hcl -no-color
+
       - name: Check optional storefront apps
         run: python3 ../scripts/storefront-apps.test.py

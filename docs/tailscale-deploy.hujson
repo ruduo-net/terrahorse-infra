@@ -1,0 +1,72 @@
+{
+  "tagOwners": {
+    "tag:terrahorse-dev-deploy": [],
+    "tag:terrahorse-dev-host": [],
+    "tag:terrahorse-prod-deploy": [],
+    "tag:terrahorse-prod-host": []
+  },
+  "grants": [
+    {
+      "src": ["tag:terrahorse-dev-deploy"],
+      "dst": ["tag:terrahorse-dev-host"],
+      "ip": ["tcp:22"]
+    },
+    {
+      "src": ["tag:terrahorse-prod-deploy"],
+      "dst": ["tag:terrahorse-prod-host"],
+      "ip": ["tcp:22"]
+    }
+  ],
+  "ssh": [
+    {
+      "action": "accept",
+      "src": ["tag:terrahorse-dev-deploy"],
+      "dst": ["tag:terrahorse-dev-host"],
+      "users": ["th-deploy"]
+    },
+    {
+      "action": "accept",
+      "src": ["tag:terrahorse-prod-deploy"],
+      "dst": ["tag:terrahorse-prod-host"],
+      "users": ["th-deploy"]
+    }
+  ],
+  "tests": [
+    {
+      "src": "tag:terrahorse-dev-deploy",
+      "proto": "tcp",
+      "accept": ["tag:terrahorse-dev-host:22"],
+      "deny": ["tag:terrahorse-prod-host:22", "tag:terrahorse-dev-host:3000"]
+    },
+    {
+      "src": "tag:terrahorse-prod-deploy",
+      "proto": "tcp",
+      "accept": ["tag:terrahorse-prod-host:22"],
+      "deny": ["tag:terrahorse-dev-host:22", "tag:terrahorse-prod-host:3000"]
+    }
+  ],
+  "sshTests": [
+    {
+      "src": "tag:terrahorse-dev-deploy",
+      "dst": ["tag:terrahorse-dev-host"],
+      "accept": ["th-deploy"],
+      "deny": ["root", "ec2-user"]
+    },
+    {
+      "src": "tag:terrahorse-prod-deploy",
+      "dst": ["tag:terrahorse-prod-host"],
+      "accept": ["th-deploy"],
+      "deny": ["root", "ec2-user"]
+    },
+    {
+      "src": "tag:terrahorse-dev-deploy",
+      "dst": ["tag:terrahorse-prod-host"],
+      "deny": ["th-deploy", "root", "ec2-user"]
+    },
+    {
+      "src": "tag:terrahorse-prod-deploy",
+      "dst": ["tag:terrahorse-dev-host"],
+      "deny": ["th-deploy", "root", "ec2-user"]
+    }
+  ]
+}
