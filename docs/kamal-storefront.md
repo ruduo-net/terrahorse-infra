@@ -154,11 +154,11 @@ subsequent CI steps such as invoice reconciliation. Keep its immutable Kamal
 image available in ECR. The repository expires older images, and the newest
 build may never have been deployed.
 
-The existing dev volume predates this file. Its `recovery_seed` identifies the
-release verified on the previous host. Set the seed to `null` after the first
-successful recovery. A recorded release always takes precedence. An invalid
-record stops recovery. With no record or seed, a fresh environment waits for
-explicit activation.
+Both environments read the recorded release from EBS. Leave `recovery_seed`
+unset (`null`) unless adopting a volume that predates release recording.
+For that first recovery only, use the exact previously verified release and
+clear the seed after success. An invalid record stops recovery. With no
+record or seed, a fresh environment waits for explicit activation.
 
 Check `cloud-init status --long` and `/var/log/cloud-init-output.log` over SSM.
 After correcting a failed prerequisite, retry with
