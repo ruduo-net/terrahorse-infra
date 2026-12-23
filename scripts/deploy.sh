@@ -5,12 +5,34 @@ settings=/etc/terrahorse/kamal/storefront.json
 version=${1:?expected a release version}
 fail() { printf 'TerraHorse release: %s\n' "$1" >&2; exit 1; }
 
+# Serialize recovery with CI through verification and the atomic release update.
+exec 8>/run/terrahorse-release.lock
+flock -w 60 8 || fail 'another release is in progress'
+mountpoint -q /opt/terrahorse/data || fail 'data volume is not mounted'
+service=$(jq -er '.service' "$settings")
+record="/opt/terrahorse/data/$service.release"
+recover=false
+if [[ $version == --recover ]]; then
+  recover=true
+  if [[ -e "$record" ]]; then
+    version=$(cat "$record")
+  else
+    version=$(jq -r '.recovery_seed // empty' "$settings")
+    if [[ -z "$version" ]]; then
+      echo 'No release recorded. Waiting for first activation.'
+      exit 0
+    fi
+  fi
+fi
 [[ "$version" =~ ^release-[a-f0-9]{7}-[0-9]+$ ]] || fail 'invalid release version'
 tag_prefix=$(jq -er '.tag_prefix' "$settings")
 host=$(jq -er '.host' "$settings")
 editor=$(jq -r '.editor_host // empty' "$settings")
 
-/usr/local/bin/kamal deploy --skip-push --version "$tag_prefix-${version#release-}"
+if "$recover"; then
+  source /usr/local/lib/terrahorse/recovery.sh
+  recover_services
+fi
 
 verify_health() {
   local host=$1 port=$2 service=$3 response
@@ -21,21 +43,39 @@ verify_health() {
     <<<"$response" >/dev/null || fail "Kamal did not activate $service at $version"
 }
 
-verify_health "$host" 3000 storefront
-if [[ -n "$editor" ]]; then
-  verify_health "$editor" 3100 product-editor
+verify_release() {
+  verify_health "$host" 3000 storefront
+  if [[ -n "$editor" ]]; then
+    verify_health "$editor" 3100 product-editor
+  fi
+  if jq -e '.shipment_enabled' "$settings" >/dev/null; then
+    verify_health "$host" 3200 shipment-operator
+    page=$(curl -fsS --max-time 10 -H "Host: $host" http://127.0.0.1:3200/en/shipment-operator) ||
+      fail 'shipment page failed to load'
+    asset=$(grep -oE '/shipment-operator/assets/_nuxt/([A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.js' \
+      <<<"$page" | sed -n '1p') || fail 'shipment page did not link its assets'
+    asset_type=$(curl -fsS --max-time 10 -H "Host: $host" -o /dev/null -w '%{content_type}' \
+      "http://127.0.0.1:3210$asset") || fail 'shipment asset origin could not serve the release'
+    case "$asset_type" in
+      application/javascript*|text/javascript*) ;;
+      *) fail 'shipment asset origin did not return JavaScript' ;;
+    esac
+  fi
+}
+
+# A retry after a tunnel failure should leave healthy app containers in place.
+if ! "$recover" || ! (verify_release) 2>/dev/null; then
+  /usr/local/bin/kamal deploy --skip-push --version "$tag_prefix-${version#release-}"
+  verify_release
 fi
-if jq -e '.shipment_enabled' "$settings" >/dev/null; then
-  verify_health "$host" 3200 shipment-operator
-  page=$(curl -fsS --max-time 10 -H "Host: $host" http://127.0.0.1:3200/en/shipment-operator) ||
-    fail 'shipment page failed to load'
-  asset=$(grep -oE '/shipment-operator/assets/_nuxt/([A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.js' \
-    <<<"$page" | sed -n '1p') || fail 'shipment page did not link its assets'
-  asset_type=$(curl -fsS --max-time 10 -H "Host: $host" -o /dev/null -w '%{content_type}' \
-    "http://127.0.0.1:3210$asset") || fail 'shipment asset origin could not serve the release'
-  case "$asset_type" in
-    application/javascript*|text/javascript*) ;;
-    *) fail 'shipment asset origin did not return JavaScript' ;;
-  esac
+
+if "$recover"; then
+  boot_accessory tunnel
+  wait_for "public storefront at $version" public_ready
 fi
+
+pending=$(mktemp "$record.XXXXXX")
+trap 'rm -f -- "$pending"' EXIT
+printf '%s\n' "$version" > "$pending"
+mv -fT -- "$pending" "$record"
 printf 'Verified TerraHorse release %s\n' "$version"
