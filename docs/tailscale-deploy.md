@@ -8,10 +8,11 @@ migration. Review those permissions when retiring Run Command.
 
 ## Establish trust
 
-1. Review the infrastructure plan with `enable_outbound_identity_federation = true`
-   and `tailscale_deployments = {}`. The [AWS token issuer](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_providers_outbound.html)
-   is account-wide and protected against destruction. After provisioning, use
-   the `outbound_identity_issuer` output. Keep the issuer enabled through rollback.
+1. The locals in [aws/tailscale.tf](../aws/tailscale.tf) enable the account-wide
+   [AWS token issuer](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_providers_outbound.html)
+   independently of host enrollment. With an empty deployment map, the first
+   rollout creates only the issuer. Use the `outbound_identity_issuer` output
+   to configure trust. Keep the issuer enabled through rollback.
 2. Merge the entries from [the policy fragment](tailscale-deploy.hujson) into the
    intended tailnet. Check all existing ACLs, grants and SSH rules for broader
    access. Remove overlapping wildcard access and run the included policy tests
@@ -34,13 +35,13 @@ Keep the deployment environment and promotion guards in the workflow.
 
 ## Enroll and verify
 
-Start with one environment. Configure only the two public client IDs in the
-infrastructure inputs. No SSH private key, reusable auth key or OAuth secret is required.
+Start with one environment. Edit `tailscale_deployments` in the same locals
+block using the two public client IDs. No SSH private key, reusable auth key
+or OAuth secret is required.
 
 ```hcl
-enable_outbound_identity_federation = true
 tailscale_deployments = {
-  dev = { host_client_id = "HOST_ID", runner_client_id = "RUNNER_ID" }
+  dev = { enabled = true, host_client_id = "HOST_ID", runner_client_id = "RUNNER_ID" }
 }
 ```
 
