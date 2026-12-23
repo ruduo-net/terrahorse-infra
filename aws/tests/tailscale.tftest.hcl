@@ -12,75 +12,44 @@ variables {
   cloudflare_account_id = "00000000000000000000000000000000"
 }
 
-run "disabled_by_default" {
+run "account_issuer_and_selected_deployments" {
   command = plan
   plan_options {
-    target = [aws_ssm_association.tailscale]
+    target = [
+      aws_iam_outbound_web_identity_federation.account,
+      aws_ssm_association.tailscale,
+      github_actions_environment_variable.tailscale,
+    ]
   }
 
   assert {
-    condition     = length(aws_iam_outbound_web_identity_federation.account) == 0 && length(aws_ssm_association.tailscale) == 0
-    error_message = "Account and host changes must be opt-in."
-  }
-}
-
-run "separate_host_and_runner" {
-  command = plan
-  plan_options {
-    target = [aws_ssm_association.tailscale, github_actions_environment_variable.tailscale]
-  }
-  variables {
-    enable_outbound_identity_federation = true
-    tailscale_deployments = {
-      dev = { host_client_id = "host-id", runner_client_id = "runner-id" }
-    }
+    condition     = length(aws_iam_outbound_web_identity_federation.account) == 1
+    error_message = "The account issuer must remain enabled independently of enrollment."
   }
 
   assert {
     condition = (
-      length(aws_ssm_association.tailscale) == 1 &&
-      one(one(aws_ssm_association.tailscale["dev"].targets).values) == "terrahorse-dev-host" &&
-      github_actions_environment_variable.tailscale["dev"].environment == "aws-dev" &&
-      github_actions_environment_variable.tailscale["dev"].value == "runner-id" &&
-      strcontains(aws_ssm_document.tailscale["dev"].content, "host-id") &&
-      !strcontains(aws_ssm_document.tailscale["dev"].content, "runner-id")
+      keys(aws_ssm_association.tailscale) == keys(local.tailscale_deployments) &&
+      alltrue([for name, clients in local.tailscale_deployments :
+        one(one(aws_ssm_association.tailscale[name].targets).values) == "terrahorse-${name}-host" &&
+        strcontains(aws_ssm_document.tailscale[name].content, "client_id='${clients.host_client_id}'") &&
+        strcontains(aws_ssm_document.tailscale[name].content, "enabled=${clients.enabled}")
+      ])
     )
-    error_message = "Select only the configured ASG and keep the GitHub identity separate."
+    error_message = "Target each selected host with its own enrollment or retirement document."
   }
-}
 
-run "retire_before_removing" {
-  command = plan
-  plan_options {
-    target = [aws_ssm_association.tailscale, github_actions_environment_variable.tailscale]
-  }
-  variables {
-    enable_outbound_identity_federation = true
-    tailscale_deployments = {
-      dev = { host_client_id = "host-id", runner_client_id = "runner-id", enabled = false }
-    }
-  }
   assert {
-    condition = (
-      length(aws_iam_role_policy.tailscale) == 0 &&
-      length(github_actions_environment_variable.tailscale) == 0 &&
-      strcontains(aws_ssm_document.tailscale["dev"].content, "enabled=false")
-    )
-    error_message = "Retirement must stop the host daemon and remove identity access."
+    condition = alltrue([for name in keys(local.ec2_environments) :
+      try(local.tailscale_deployments[name].enabled, false) ? (
+        contains(keys(aws_iam_role_policy.tailscale), name) &&
+        github_actions_environment_variable.tailscale[name].environment == "aws-${name}" &&
+        github_actions_environment_variable.tailscale[name].value == local.tailscale_deployments[name].runner_client_id
+        ) : (
+        !contains(keys(aws_iam_role_policy.tailscale), name) &&
+        !contains(keys(github_actions_environment_variable.tailscale), name)
+      )
+    ])
+    error_message = "Only active deployments receive a host policy and their own runner identity."
   }
-}
-
-run "reject_shared_id" {
-  command = plan
-  plan_options {
-    target = [aws_ssm_association.tailscale]
-  }
-  variables {
-    enable_outbound_identity_federation = true
-    tailscale_deployments = {
-      dev  = { host_client_id = "dev-host", runner_client_id = "runner" }
-      prod = { host_client_id = "prod-host", runner_client_id = "runner" }
-    }
-  }
-  expect_failures = [var.tailscale_deployments]
 }
