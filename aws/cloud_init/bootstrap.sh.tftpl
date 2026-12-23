@@ -88,9 +88,13 @@ if ! mountpoint -q /opt/terrahorse/data; then
   log "Mounting $${data_device} at /opt/terrahorse/data"
   mount "$${data_device}" /opt/terrahorse/data
 fi
+if [[ ! "$${data_device}" -ef "$(findmnt -rn -o SOURCE --mountpoint /opt/terrahorse/data)" ]]; then
+  log "Unexpected filesystem at /opt/terrahorse/data"
+  exit 1
+fi
 log "Data volume is mounted at /opt/terrahorse/data"
 
-if ! grep -q "${data_volume_id} /opt/terrahorse/data" /etc/fstab; then
+if ! grep -Fq "$${data_device} /opt/terrahorse/data " /etc/fstab; then
   echo "$${data_device} /opt/terrahorse/data xfs defaults,nofail 0 2" >> /etc/fstab
 fi
 
@@ -119,3 +123,12 @@ fi
 test -s "$tls/api.key"
 openssl x509 -in "$tls/api.crt" -noout
 log "Kamal host is ready"
+for attempt in 1 2 3; do
+  log "Restoring TerraHorse services (attempt $attempt)"
+  if /usr/local/sbin/terrahorse-deploy --recover; then
+    exit 0
+  fi
+  if [ "$attempt" -lt 3 ]; then sleep 20; fi
+done
+log "TerraHorse recovery failed"
+exit 1

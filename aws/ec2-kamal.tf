@@ -12,6 +12,7 @@ locals {
       log_group           = aws_cloudwatch_log_group.storefront[environment].name
       host                = local.cloudflare_tunnel_hostnames[environment]
       runtime_environment = config.storefront_runtime_environment
+      recovery_seed       = config.recovery_seed
       endpoints = {
         for name in [
           "NUXT_PUBLIC_SITE_URL",
@@ -30,6 +31,7 @@ locals {
     "/etc/terrahorse/kamal/origins.conf"          = { file = "kamal/origins.conf" }
     "/etc/terrahorse/kamal/runtime-env.jq"        = { file = "kamal/runtime-env.jq" }
     "/var/lib/terrahorse-kamal/.kamal/secrets"    = { file = ".kamal/secrets", mode = "0600" }
+    "/usr/local/lib/terrahorse/recovery.sh"       = { file = "scripts/recovery.sh" }
     "/usr/local/bin/kamal"                        = { file = "scripts/kamal.sh", mode = "0755" }
     "/usr/local/sbin/terrahorse-deploy"           = { file = "scripts/deploy.sh", mode = "0755" }
     "/usr/local/sbin/terrahorse-render-kamal-env" = { file = "scripts/render-kamal-env.sh", mode = "0755" }

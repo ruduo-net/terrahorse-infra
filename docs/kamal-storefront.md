@@ -134,15 +134,44 @@ EBS volume holds PostgreSQL, Valkey, media, and the private Saleor TLS certifica
 The origin proxy only joins Kamal's proxy network. Product Editor and shipment
 reach Saleor and Valkey on a separate network with no PostgreSQL attachment.
 
-## Start a new host
+## Replace a host
 
-Apply Terraform manually and wait for cloud-init to attach and mount the
-environment's EBS volume. When replacing a host, stop the old instance before
-moving the volume. The existing PostgreSQL and Valkey data and Saleor TLS
-certificate stay on that volume.
+After a manual Terraform apply, the next instance uses the updated launch template.
+An existing instance keeps its installed scripts. Avoid replacing a host during
+a release. Stop the old host before moving its single-writer EBS volume.
 
-Boot the accessories in order. The database and tunnel can each be started or
-updated independently. Confirm PostgreSQL is ready before starting Saleor.
+On first boot, cloud-init verifies the mounted volume and starts Docker. It runs
+`terrahorse-deploy --recover` up to three times. Recovery requires the existing
+PostgreSQL 19 cluster and uses the same Kamal configuration as regular deployments.
+It waits for PostgreSQL and Valkey, runs Saleor migrations, checks GraphQL, starts
+the worker, Dashboard and origins, and waits for invoice credentials when enabled.
+It opens the tunnel after local app checks pass and verifies the public release.
+
+Each deployment records its release atomically in
+`/opt/terrahorse/data/<service>.release` after the selected app roles and assets
+pass their local checks. This file records the host release independently of
+subsequent CI steps such as invoice reconciliation. Keep its immutable Kamal
+image available in ECR. The repository expires older images, and the newest
+build may never have been deployed.
+
+The existing dev volume predates this file. Its `recovery_seed` identifies the
+release verified on the previous host. Set the seed to `null` after the first
+successful recovery. A recorded release always takes precedence. An invalid
+record stops recovery. With no record or seed, a fresh environment waits for
+explicit activation.
+
+Check `cloud-init status --long` and `/var/log/cloud-init-output.log` over SSM.
+After correcting a failed prerequisite, retry with
+`sudo /usr/local/sbin/terrahorse-deploy --recover`. The command reuses running
+accessories and a healthy app at the expected version. If a release was
+interrupted, rerun its deployment job to finish the pipeline checks.
+
+## First activation
+
+For a new environment without an existing release, wait for cloud-init to
+mount the data volume and prepare the host. Boot the accessories in order.
+The database and tunnel can each be started or updated independently.
+Confirm PostgreSQL is ready before starting Saleor.
 
 ```sh
 sudo kamal accessory boot db
