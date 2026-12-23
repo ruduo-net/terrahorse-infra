@@ -1,9 +1,9 @@
 {
   "tagOwners": {
-    "tag:terrahorse-dev-deploy": [],
-    "tag:terrahorse-dev-host": [],
-    "tag:terrahorse-prod-deploy": [],
-    "tag:terrahorse-prod-host": []
+    "tag:terrahorse-dev-deploy": ["tag:terrahorse-terraform"],
+    "tag:terrahorse-dev-host": ["tag:terrahorse-terraform"],
+    "tag:terrahorse-prod-deploy": ["tag:terrahorse-terraform"],
+    "tag:terrahorse-prod-host": ["tag:terrahorse-terraform"]
   },
   "grants": [
     {
