@@ -15,9 +15,20 @@ variable "montonio_shipping_store_ids" {
 }
 
 locals {
+  montonio_endpoints = {
+    sandbox = {
+      MONTONIO_PAYMENTS_API_URL = "https://sandbox-stargate.montonio.com/api"
+      MONTONIO_SHIPPING_API_URL = "https://sandbox-shipping.montonio.com"
+    }
+    production = {
+      MONTONIO_PAYMENTS_API_URL = "https://stargate.montonio.com/api"
+      MONTONIO_SHIPPING_API_URL = "https://shipping.montonio.com"
+    }
+  }
+
   storefront_deployments = {
     for environment, config in local.storefront_config : environment => {
-      config           = config
+      config           = merge(config, local.montonio_endpoints[config.MONTONIO_MODE])
       editor_host      = local.cloudflare_tunnels[environment].editor_hostname
       shipment_enabled = local.ec2_environments[environment].enable_shipment_operator
       invoices_enabled = local.ec2_environments[environment].enable_invoices

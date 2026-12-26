@@ -19,7 +19,6 @@ BASE = {
     "SALEOR_CHANNEL": "channel",
     "SALEOR_VENIPAK_PARCEL_LOCKER_METHOD_ID": "locker",
     "SALEOR_VENIPAK_COURIER_METHOD_ID": "courier",
-    "MONTONIO_SHIPPING_API_URL": "https://sandbox-shipping.montonio.com",
     "LOG_LEVEL": "info",
 }
 SECRETS = {
@@ -29,7 +28,11 @@ SECRETS = {
 }
 
 
-def render(directory, role, config):
+def render(directory, role, config, *, pins=None):
+    settings = directory / "settings.json"
+    expected = config if pins is None else pins
+    keys = ("MONTONIO_MODE", "MONTONIO_PAYMENTS_API_URL", "MONTONIO_SHIPPING_API_URL")
+    settings.write_text(json.dumps({"endpoints": {key: expected[key] for key in keys}}))
     response = directory / "response.json"
     response.write_text(json.dumps({
         "InvalidParameters": [],
@@ -37,18 +40,20 @@ def render(directory, role, config):
     }))
     lines = subprocess.check_output(
         ["jq", "-er", "--arg", "service", role, "--slurpfile", "response", response,
-         "-f", ROOT / "kamal/runtime-env.jq"],
-        input=json.dumps(config), text=True,
+         "--slurpfile", "settings", settings, "-f", ROOT / "kamal/runtime-env.jq"],
+        input=json.dumps(config), text=True, stderr=subprocess.PIPE,
     )
     return dict(line.split("=", 1) for line in lines.splitlines())
 
 
-def evaluate(directory, cases, stores=None):
+def evaluate(directory, cases, stores=None, modes=None):
     # Only the production locals are loaded. The fixture has no providers or remote state.
     fixture = {
         "github_owner": "example",
         "github_repository": "shop",
-        "storefront_config": {name: BASE for name in cases},
+        "storefront_config": {
+            name: {**BASE, "MONTONIO_MODE": (modes or {}).get(name, "sandbox")} for name in cases
+        },
         "invoice_bucket_names": {name: f"invoices-{name}" for name in cases},
         "cloudflare_tunnels": {
             name: {"editor_hostname": "editor.example" if editor else None}
@@ -77,6 +82,26 @@ def evaluate(directory, cases, stores=None):
 
 
 class StorefrontAppsTest(unittest.TestCase):
+    def test_montonio_endpoints_follow_the_selected_mode(self):
+        cases = {"first": (False, True, False, False), "second": (False, False, False, False)}
+        with tempfile.TemporaryDirectory() as temporary:
+            configs, _ = evaluate(Path(temporary), cases, modes={"first": "production"})
+            for name, mode, prefix in [("first", "production", ""), ("second", "sandbox", "sandbox-")]:
+                config = configs[f"aws-{name}"]
+                self.assertEqual(config["MONTONIO_MODE"], mode)
+                self.assertEqual(config["MONTONIO_PAYMENTS_API_URL"], f"https://{prefix}stargate.montonio.com/api")
+                self.assertEqual(config["MONTONIO_SHIPPING_API_URL"], f"https://{prefix}shipping.montonio.com")
+
+    def test_shipment_rejects_mixed_endpoints_even_without_rendering_web(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            configs, _ = evaluate(directory, {"shop": (False, True, False, False)}, modes={"shop": "production"})
+            pins = configs["aws-shop"]
+            mixed = {**pins, "MONTONIO_SHIPPING_API_URL": "https://sandbox-shipping.montonio.com"}
+            with self.assertRaises(subprocess.CalledProcessError) as error:
+                render(directory, "shipment", mixed, pins=pins)
+            self.assertIn("unexpected storefront endpoints", error.exception.stderr)
+
     def test_tracking_requires_a_selected_shipment_role_and_its_own_store(self):
         cases = {
             "first": (True, True, False, False),

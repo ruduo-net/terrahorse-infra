@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CONFIG = dict.fromkeys("""
     NUXT_PUBLIC_SITE_URL NUXT_PUBLIC_I18N_BASE_URL SALEOR_STOCK_AVAILABILITY_MODE
     SALEOR_STOCK_COUNTRY_CODE SALEOR_PAYMENT_GATEWAY_ID SALEOR_PAYMENT_APP_ID
-    PAYMENT_CALLBACK_ORIGIN MONTONIO_SHIPPING_API_URL MONTONIO_PAYMENTS_API_URL
+    PAYMENT_CALLBACK_ORIGIN
     SALEOR_VENIPAK_PARCEL_LOCKER_METHOD_ID SALEOR_VENIPAK_COURIER_METHOD_ID
     DEFAULT_FROM_EMAIL EMAIL_FROM_NAME LOG_LEVEL NUXT_PUBLIC_SALEOR_API_URL
     SALEOR_DASHBOARD_URL SALEOR_PUBLIC_URL SALEOR_DASHBOARD_API_URL
@@ -23,6 +23,18 @@ CONFIG = dict.fromkeys("""
 """.split(), "fixture")
 for key in ("SALEOR_API_URL", "SALEOR_EDITOR_API_URL", "SALEOR_OPERATOR_API_URL"):
     CONFIG[key] = "https://api:8443/graphql/"
+
+SANDBOX = {
+    "MONTONIO_MODE": "sandbox",
+    "MONTONIO_PAYMENTS_API_URL": "https://sandbox-stargate.montonio.com/api",
+    "MONTONIO_SHIPPING_API_URL": "https://sandbox-shipping.montonio.com",
+}
+LIVE = {
+    "MONTONIO_MODE": "production",
+    "MONTONIO_PAYMENTS_API_URL": "https://stargate.montonio.com/api",
+    "MONTONIO_SHIPPING_API_URL": "https://shipping.montonio.com",
+}
+CONFIG.update(SANDBOX)
 
 AWS = r'''#!/usr/bin/env python3
 import json, os, sys
@@ -62,7 +74,7 @@ class RenderKamalEnvTest(unittest.TestCase):
         self.web.parent.mkdir()
         self.settings = {
             "region": "test", "parameter_prefix": "/shop", "role_prefix": "role/",
-            "env_file": str(self.web), "endpoints": {"SALEOR_API_URL": CONFIG["SALEOR_API_URL"]},
+            "env_file": str(self.web), "endpoints": {"SALEOR_API_URL": CONFIG["SALEOR_API_URL"], **SANDBOX},
             "extra_env_keys": ["NUXT_PUBLIC_PRODUCT_EDITOR_URL", "SALEOR_DASHBOARD_URL"],
             "editor_host": "editor.example", "shipment_enabled": True,
             "account_redis_url": "redis://cache:6379/3",
@@ -110,6 +122,34 @@ class RenderKamalEnvTest(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
             self.assertNotIn("ACCOUNT_HMAC_KEY", path.read_text())
 
+    def test_one_montonio_mode_for_payments_pickup_and_shipments(self):
+        for endpoints in (SANDBOX, LIVE):
+            with self.subTest(mode=endpoints["MONTONIO_MODE"]):
+                self.settings["endpoints"].update(endpoints)
+                (self.root / "config").write_text(json.dumps({**CONFIG, **endpoints}))
+                self.render("apps")
+                web = dict(line.split("=", 1) for line in self.web.read_text().splitlines())
+                shipment = dict(line.split("=", 1) for line in
+                                (self.runtime / "shipment.env").read_text().splitlines())
+                for key, value in endpoints.items():
+                    self.assertEqual(web[key], value)
+                self.assertEqual(shipment["MONTONIO_MODE"], endpoints["MONTONIO_MODE"])
+                self.assertEqual(shipment["MONTONIO_SHIPPING_API_URL"],
+                                 endpoints["MONTONIO_SHIPPING_API_URL"] + "/api/v2")
+                self.assertNotIn("MONTONIO_PAYMENTS_API_URL", shipment)
+
+    def test_rejects_mixed_montonio_settings_before_replacing_any_files(self):
+        self.settings["endpoints"].update(LIVE)
+        (self.root / "config").write_text(json.dumps({**CONFIG, **LIVE}))
+        self.render("apps")
+        files = {path: path.read_bytes() for path in [self.web, *self.runtime.iterdir()]}
+        for key, value in SANDBOX.items():
+            with self.subTest(key=key):
+                (self.root / "config").write_text(json.dumps({**CONFIG, **LIVE, key: value}))
+                self.render("apps", fail=True)
+                for path, previous in files.items():
+                    self.assertEqual(path.read_bytes(), previous)
+
     def test_tracking_store_is_optional_and_only_reaches_shipment(self):
         self.render("apps")
         key = "MONTONIO_SHIPPING_STORE_ID"
@@ -148,7 +188,8 @@ class RenderKamalEnvTest(unittest.TestCase):
         initial = self.settings
         for override, missing in [
             ({"role_prefix": "other/"}, ""),
-            ({"endpoints": {"SALEOR_API_URL": "wrong"}}, ""),
+            ({"endpoints": {**initial["endpoints"], "SALEOR_API_URL": "wrong"}}, ""),
+            ({"endpoints": {k: v for k, v in initial["endpoints"].items() if k != "MONTONIO_MODE"}}, ""),
             ({}, "/shop/ACCOUNT_HMAC_KEY"),
         ]:
             with self.subTest(override=override, missing=missing):

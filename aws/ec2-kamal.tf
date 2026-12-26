@@ -18,6 +18,7 @@ locals {
           "NUXT_PUBLIC_SITE_URL",
           "PAYMENT_CALLBACK_ORIGIN",
           "SALEOR_API_URL",
+          "MONTONIO_MODE",
           "MONTONIO_PAYMENTS_API_URL",
           "MONTONIO_SHIPPING_API_URL",
         ] : name => local.ec2_runtime_config["aws-${environment}"][name]
