@@ -40,6 +40,11 @@ jobs:
       - name: Validate configuration
         run: terraform validate -no-color
 
+      - name: Check release image retention and host recovery
+        run: |
+          terraform test -filter=tests/recovery.tftest.hcl -no-color
+          python3 ../scripts/deploy.test.py
+
       - name: Check Tailscale enrollment with mocked providers
         run: python3 ../scripts/tailscale-plans.test.py
 
