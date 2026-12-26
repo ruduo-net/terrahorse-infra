@@ -12,16 +12,21 @@ def common_role:
 def private_api($url):
   if $url == "https://api:8443/graphql/" then $url else error("invalid private Saleor endpoint") end;
 
-def storefront($settings; $secrets):
+def montonio_keys:
+  ["MONTONIO_MODE", "MONTONIO_PAYMENTS_API_URL", "MONTONIO_SHIPPING_API_URL"];
+def check_endpoints($settings):
   . as $config |
-  if any($settings.endpoints | to_entries[]; $config[.key] != .value)
-  then error("unexpected storefront endpoints") else . end |
+  if any(montonio_keys[]; $settings.endpoints[.] | valid_value | not)
+     or any($settings.endpoints | to_entries[]; $config[.key] != .value)
+  then error("unexpected storefront endpoints") else . end;
+
+def storefront($settings; $secrets):
   require_keys(["NUXT_PUBLIC_SITE_URL", "NUXT_PUBLIC_I18N_BASE_URL",
     "SALEOR_API_URL", "SALEOR_CHANNEL", "SALEOR_STOCK_AVAILABILITY_MODE",
     "SALEOR_STOCK_COUNTRY_CODE", "SALEOR_PAYMENT_GATEWAY_ID", "SALEOR_PAYMENT_APP_ID",
-    "PAYMENT_CALLBACK_ORIGIN", "MONTONIO_SHIPPING_API_URL", "MONTONIO_PAYMENTS_API_URL",
+    "PAYMENT_CALLBACK_ORIGIN",
     "SALEOR_VENIPAK_PARCEL_LOCKER_METHOD_ID", "SALEOR_VENIPAK_COURIER_METHOD_ID",
-    "DEFAULT_FROM_EMAIL", "EMAIL_FROM_NAME", "LOG_LEVEL"] + $settings.extra_env_keys) +
+    "DEFAULT_FROM_EMAIL", "EMAIL_FROM_NAME", "LOG_LEVEL"] + montonio_keys + $settings.extra_env_keys) +
   ($secrets | require_keys($ARGS.positional)) +
   (if $settings | has("account_redis_url") then
     if ($secrets.ACCOUNT_HMAC_KEY | length) < 32 then error("invalid account key") else
@@ -29,7 +34,8 @@ def storefront($settings; $secrets):
     end
   else {} end);
 
-. as $config |
+(if $service == "web" or $service == "shipment" then check_endpoints($ARGS.named.settings[0])
+ else . end) as $config |
 ($response[0] // {}) |
 if $service != "dashboard" and .InvalidParameters != []
 then error("missing runtime parameters") else . end |
@@ -70,7 +76,8 @@ elif $service == "editor" then
   }
 elif $service == "shipment" then
   ($config | common_role + require_keys([
-    "SALEOR_CHANNEL", "SALEOR_VENIPAK_PARCEL_LOCKER_METHOD_ID", "SALEOR_VENIPAK_COURIER_METHOD_ID"
+    "SALEOR_CHANNEL", "SALEOR_VENIPAK_PARCEL_LOCKER_METHOD_ID", "SALEOR_VENIPAK_COURIER_METHOD_ID",
+    "MONTONIO_MODE"
   ])) + ($secrets | require_keys([
     "SALEOR_COMMERCE_APP_TOKEN", "MONTONIO_ACCESS_KEY", "MONTONIO_SECRET_KEY", "SALEOR_SHIPMENT_PAGE_TYPE_ID"
   ])) + {
@@ -79,7 +86,7 @@ elif $service == "shipment" then
     NUXT_APP_CDN_URL: "\($config.SHIPMENT_OPERATOR_PUBLIC_URL)/shipment-operator/assets",
     SALEOR_API_URL: private_api($config.SALEOR_OPERATOR_API_URL),
     SHIPMENT_OPERATOR_REDIS_URL: "redis://cache:6379/2",
-    MONTONIO_SHIPPING_API_URL: "\($config.MONTONIO_SHIPPING_API_URL | rtrimstr("/"))/api/v2"
+    MONTONIO_SHIPPING_API_URL: "\($config.MONTONIO_SHIPPING_API_URL)/api/v2"
   } + (if $config | has("MONTONIO_SHIPPING_STORE_ID") then
     $config.MONTONIO_SHIPPING_STORE_ID as $id |
     if ($id | type == "string" and test("^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"))

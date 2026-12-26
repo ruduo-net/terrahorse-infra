@@ -12,6 +12,13 @@ in the environment's configuration only when notifications must go to a differen
 public HTTPS origin. If you change that origin, update the existing host's pinned
 endpoint before deploying with the new setting.
 
+Set `MONTONIO_MODE` to `sandbox` or `production` in `aws/ec2-parameters.tf`
+and use credentials for that mode. Terraform derives the payment and shipping
+URLs together in `aws/ec2-apps.tf`. Checkout uses the shipping origin for pickup
+points. The shipment role uses the same origin with `/api/v2` appended.
+Both roles check the mode and both URLs against the host settings before
+replacing any environment files.
+
 Kamal reads `/terrahorse/<environment>/ec2/config` once per render from AWS
 Systems Manager Parameter Store. Every selected service uses that same snapshot
 of the non-secret settings from `aws/ec2-parameters.tf`. Each role still fetches
@@ -21,10 +28,13 @@ fails, the previous files stay in place. After validation, Kamal replaces each
 file individually.
 
 Terraform provisions the renderer on new hosts. Existing hosts retain their
-installed files across launch template changes. Roll out `kamal/runtime-env.jq`
-to `/etc/terrahorse/kamal/runtime-env.jq` before updating
-`/usr/local/sbin/terrahorse-render-kamal-env` from `scripts/render-kamal-env.sh`.
-The new renderer handles the web role directly. Run
+installed files across launch template changes. For an existing host, update
+the SSM configuration first. Before the next release, refresh the `endpoints`
+in `/etc/terrahorse/kamal/storefront.json` from Terraform, including
+`MONTONIO_MODE` and both derived URLs. Old pins reject a changed shipping origin.
+Then install `kamal/runtime-env.jq` at `/etc/terrahorse/kamal/runtime-env.jq`
+before updating `/usr/local/sbin/terrahorse-render-kamal-env` from
+`scripts/render-kamal-env.sh`. Run
 `python3 scripts/render-kamal-env.test.py` to check rendering with local fixtures.
 
 ## Optional storefront apps
