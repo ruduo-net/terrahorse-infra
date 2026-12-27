@@ -1,0 +1,121 @@
+name: Security reports
+
+on:
+  push:
+    branches: [codex/security-reports]
+  pull_request:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TRIVY_IMAGE: aquasec/trivy:0.77.0
+
+jobs:
+  scan:
+    name: ${{ matrix.scanner }} (report only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        scanner: [Semgrep, Trivy]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Scan the checkout and keep only finding metadata
+        id: scan
+        continue-on-error: true
+        shell: bash
+        env:
+          SCANNER: ${{ matrix.scanner }}
+        run: |
+          report="$RUNNER_TEMP/$SCANNER.tsv"
+          if [[ "$SCANNER" == Semgrep ]]; then
+            docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -w /src \
+              semgrep/semgrep:1.190.0 semgrep scan --config p/security-audit \
+              --no-git-ignore --exclude .git --metrics=off --disable-version-check \
+              --no-error --quiet --json . |
+              jq -er '
+                if (.paths.scanned | length) == 0 then error("Semgrep scanned no files")
+                elif (.errors | length) > 0 then
+                  ("::warning::Semgrep reported \(.errors | length) scan diagnostics. Coverage may be incomplete.\n" | stderr | empty)
+                else empty end,
+                ["Severity", "Rule", "File", "Line"],
+                (.results[] | [.extra.severity, .check_id, .path, .start.line])
+                | @tsv' > "$report"
+          else
+            docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" "$TRIVY_IMAGE" fs \
+              --scanners vuln,misconfig,secret --include-dev-deps --skip-dirs /src/.git \
+              --exit-code 0 --format json --quiet /src |
+              jq -er '
+                ["Severity", "ID", "Target", "Line", "Package", "Installed", "Fixed"],
+                ((.Results // [])[] as $r |
+                  ($r.Vulnerabilities[]?, $r.Misconfigurations[]?, $r.Secrets[]?) |
+                  [.Severity, (.VulnerabilityID // .ID // .RuleID), $r.Target,
+                   (.StartLine // .CauseMetadata.StartLine), .PkgName, .InstalledVersion, .FixedVersion])
+                | @tsv' > "$report"
+          fi
+          {
+            echo "### $SCANNER — $(($(wc -l < "$report") - 1)) findings"
+            echo "First 20 shown. Download the TSV artifact for the full list."
+            echo
+            head -n 21 "$report" | cut -c1-400 | sed 's/^/    /'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Flag incomplete scan
+        if: steps.scan.outcome == 'failure'
+        run: |
+          echo "::warning::${{ matrix.scanner }} did not finish. Check the scan log."
+          echo "### ${{ matrix.scanner }} scan incomplete" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: steps.scan.outcome == 'success'
+        continue-on-error: true
+        with:
+          name: ${{ matrix.scanner }}-report
+          path: ${{ runner.temp }}/${{ matrix.scanner }}.tsv
+          retention-days: 7
+
+  images:
+    name: Trivy images (report only)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Report high and critical package vulnerabilities
+        id: images
+        continue-on-error: true
+        shell: bash
+        run: |
+          # Read literal accessory images without evaluating the Kamal template.
+          images=$(awk '/^    image: / {print $2}' kamal/storefront.yml | sort -u)
+          test -n "$images"
+          failed=0
+          while read -r image; do
+            echo "Scanning $image"
+            docker run --rm -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" "$TRIVY_IMAGE" \
+              image --image-src remote --platform linux/arm64 --scanners vuln \
+              --severity HIGH,CRITICAL --exit-code 0 "$image" || failed=1
+          done <<< "$images"
+          test "$failed" = 0
+          echo '### Trivy scanned the ARM64 accessory images. See the image log.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Flag incomplete image scan
+        if: steps.images.outcome == 'failure'
+        run: |
+          echo "::warning::Trivy did not finish scanning all images. Check the log."
+          echo '### Trivy image scan incomplete' >> "$GITHUB_STEP_SUMMARY"

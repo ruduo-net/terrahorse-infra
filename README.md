@@ -5,6 +5,17 @@ credential-free PR checks and trusted deployment orchestration on a developer Ma
 The [Tailscale SSH setup](docs/tailscale-deploy.md) prepares keyless release access
 for selected EC2 environments. Deployments continue through SSM until cutover.
 
+## Security reports
+
+[Security reports](.github/workflows/security.yml) runs Semgrep CE and Trivy on pull
+requests, on Mondays at 04:23 UTC and on manual runs. Findings do not block merges.
+The Actions summary previews each report. Seven-day TSV artifacts list rule IDs and
+locations without source excerpts or matched secrets. An incomplete scan raises a warning.
+
+Weekly and manual runs also check the public ARM64 image tags in `kamal/storefront.yml`.
+See the image job log for high and critical package findings. Tags can move after
+deployment, so this check describes what a fresh pull would get.
+
 ## Host memory
 
 Cloud-init configures a persistent 1 GiB `/swapfile` for dev and production hosts.
