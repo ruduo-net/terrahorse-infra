@@ -1,6 +1,8 @@
 name: Security reports
 
 on:
+  push:
+    branches: [codex/security-reports]
   pull_request:
   schedule:
     - cron: "23 4 * * 1"
@@ -46,7 +48,9 @@ jobs:
               jq -er '
                 if (.paths.scanned | length) == 0 then error("Semgrep scanned no files")
                 elif (.errors | length) > 0 then
-                  ("::warning::Semgrep reported \(.errors | length) scan diagnostics. Coverage may be incomplete.\n" | stderr | empty)
+                  ("::warning::Semgrep reported \(.errors | length) diagnostics. Coverage may be incomplete.\n" | stderr | empty),
+                  (.errors[:10][] | [.type, (.path // .spans[0].file), .spans[0].start.line]
+                   | @tsv | "Semgrep diagnostic: \(.)\n" | stderr | empty)
                 else empty end,
                 ["Severity", "Rule", "File", "Line"],
                 (.results[] | [.extra.severity, .check_id, .path, .start.line])
@@ -63,8 +67,8 @@ jobs:
                    (.StartLine // .CauseMetadata.StartLine), .PkgName, .InstalledVersion, .FixedVersion])
                 | @tsv' > "$report"
           fi
+          echo "### $SCANNER — $(($(wc -l < "$report") - 1)) findings" | tee -a "$GITHUB_STEP_SUMMARY"
           {
-            echo "### $SCANNER — $(($(wc -l < "$report") - 1)) findings"
             echo "First 20 shown. Download the TSV artifact for the full list."
             echo
             head -n 21 "$report" | cut -c1-400 | sed 's/^/    /'
