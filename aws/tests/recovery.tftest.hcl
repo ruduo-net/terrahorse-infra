@@ -52,7 +52,7 @@ run "refresh_hosts_on_launch_template_change" {
     condition = alltrue([for group in aws_autoscaling_group.ec2 :
       group.launch_template[0].version == "42" &&
       group.instance_refresh[0].strategy == "Rolling" &&
-      group.instance_refresh[0].preferences[0].instance_warmup == 900 &&
+      tonumber(group.instance_refresh[0].preferences[0].instance_warmup) == 900 &&
       group.instance_refresh[0].preferences[0].min_healthy_percentage == 0
     ])
     error_message = "Every host group must use the same rolling refresh policy and track the numbered launch template version."
