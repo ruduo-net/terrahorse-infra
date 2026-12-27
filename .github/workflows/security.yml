@@ -46,8 +46,11 @@ jobs:
               jq -er '
                 if (.paths.scanned | length) == 0 then error("Semgrep scanned no files")
                 elif (.errors | length) > 0 then
-                  ("::warning::Semgrep reported \(.errors | length) diagnostics. Coverage may be incomplete.\n" | stderr | empty),
-                  (.errors[:10][] | [.type, (.path // .spans[0].file), .spans[0].start.line]
+                  ("::warning::Semgrep diagnostics: \(.errors | length). Coverage may be incomplete.\n" | stderr | empty),
+                  (.errors[:10][] |
+                   [(.type | if type == "array" then .[0] else . end),
+                    (.path // .spans[0].file), .spans[0].start.line]
+                   | map(if type == "string" or type == "number" then . else null end)
                    | @tsv | "Semgrep diagnostic: \(.)\n" | stderr | empty)
                 else empty end,
                 ["Severity", "Rule", "File", "Line"],
