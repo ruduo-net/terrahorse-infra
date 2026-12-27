@@ -109,16 +109,16 @@ but old hosts still try to deploy and health-check the role.
    host. Preserve any needed unpublished drafts from Saleor private metadata
    (`terrahorse.product-editor.draft.v1`) and uninstall only the TerraHorse
    Product Editor app from each Dashboard where it was installed.
-2. Review and apply Terraform. Expect the two editor DNS records, their tunnel
-   routes and the GitHub environment variables `NUXT_PUBLIC_PRODUCT_EDITOR_URL`
-   and `SALEOR_DASHBOARD_URL` to go away. SSM keeps the Dashboard URL for
+2. Review the Terraform plan. Expect removal of the two editor DNS records,
+   their tunnel routes and the GitHub environment variables `NUXT_PUBLIC_PRODUCT_EDITOR_URL`
+   and `SALEOR_DASHBOARD_URL`. SSM keeps the Dashboard URL for
    Saleor and shipment. Keep existing store IDs and deployment selections.
-3. Check that each active host uses the updated launch template. Where
-   automatic refresh is disabled, as on dev, [replace the host](#replace-a-host)
-   using its existing data volume and recorded release. Schedule downtime
-   for the single-host switch. This updates the installed settings, deployment
-   scripts, origin proxy and Saleor client hosts together and retires old
-   containers. Leave inactive environments stopped.
+3. Check the plan for an automatic instance refresh and schedule downtime
+   for the single-host switch. Apply Terraform and monitor any refresh through
+   recovery. Where refresh is disabled, [replace the host](#replace-a-host)
+   using the new launch template, existing data volume and recorded release.
+   This updates the installed settings, deployment scripts, origin proxy and
+   Saleor client hosts together. Leave inactive environments stopped.
 4. Verify storefront health, a product page, Dashboard and any enabled shipment
    widget and assets. Confirm the editor hostnames no longer route, port 3100
    is closed and no editor container remains. Resume releases via the pipeline.
