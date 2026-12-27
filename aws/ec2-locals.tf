@@ -16,7 +16,7 @@ locals {
       enable_shipment_operator          = true
       enable_invoices                   = true
       enable_customer_accounts          = true
-      refresh_on_launch_template_change = false
+      refresh_on_launch_template_change = true
       database_owned_runtime_parameters = toset([
         "SALEOR_CATALOG_APP_TOKEN",
         "SALEOR_COMMERCE_APP_TOKEN",
