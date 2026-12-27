@@ -146,12 +146,30 @@ reach Saleor and Valkey on a separate network with no PostgreSQL attachment.
 
 ## Replace a host
 
-After a manual Terraform apply, the next instance uses the updated launch template.
-An existing instance keeps its installed scripts. Avoid replacing a host during
-a release. Stop the old host before moving its single-writer EBS volume.
+Before stopping a working host or applying a change that could refresh it,
+pause releases and run this check on the **current host**. Use the previous
+verified deployment for this target as the rollback release.
+
+```sh
+sudo /usr/local/sbin/terrahorse-deploy --check-recovery release-SHORT_SHA-RUN_ID
+```
+
+The check reads the mounted volume's release record and looks up both exact
+Kamal image tags in ECR under the deployment lock. Omit the argument only
+when there is no previous deployment. It changes no services or release records.
+If either lookup fails, leave the host running. Restore a verified release
+through the deployment pipeline and repeat the check. Repeat it also if
+another release ran before replacement.
+
+An existing instance keeps its installed scripts. For an older host, run the
+reviewed `scripts/deploy.sh` from this repository on the host with
+`sudo bash scripts/deploy.sh --check-recovery release-SHORT_SHA-RUN_ID`.
+The next instance uses the updated launch template after Terraform apply.
+Stop the old host before moving its single-writer EBS volume.
 
 On first boot, cloud-init verifies the mounted volume and starts Docker. It runs
-`terrahorse-deploy --recover` up to three times. Recovery requires the existing
+`terrahorse-deploy --recover` up to three times. Recovery checks the recorded
+image again before starting accessories or running migrations. It requires the existing
 PostgreSQL 19 cluster and uses the same Kamal configuration as regular deployments.
 It waits for PostgreSQL and Valkey, runs Saleor migrations, checks GraphQL, starts
 the worker, Dashboard and origins, and waits for invoice credentials when enabled.
@@ -160,9 +178,17 @@ It opens the tunnel after local app checks pass and verifies the public release.
 Each deployment records its release atomically in
 `/opt/terrahorse/data/<service>.release` after the selected app roles and assets
 pass their local checks. This file records the host release independently of
-subsequent CI steps such as invoice reconciliation. Keep its immutable Kamal
-image available in ECR. The repository expires older images, and the newest
-build may never have been deployed.
+subsequent CI steps such as invoice reconciliation.
+
+The `terrahorse` repository expires only untagged images more than seven days
+past their push date. Removing the last tag from an older image can make it
+eligible immediately. Tagged builds accumulate storage because ECR cannot
+see deployment records on EBS. The policy cannot restore expired images.
+Before any manual cleanup, account for every target, including stopped hosts.
+Keep the recorded release, any recovery seed and the previous verified release
+for each target, including the base and target-specific images. If any record
+is unavailable or a release is in progress, defer cleanup. The separate
+`terrahorse-release` bundle policy does not govern host recovery.
 
 Both environments read the recorded release from EBS. Leave `recovery_seed`
 unset (`null`) unless adopting a volume that predates release recording.

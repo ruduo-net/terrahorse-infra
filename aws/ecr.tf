@@ -11,6 +11,8 @@ resource "aws_ecr_repository" "terrahorse" {
   }
 }
 
+# EBS release records can reference any immutable tag, regardless of push order.
+# Only remove untagged images automatically. See docs/kamal-storefront.md.
 data "aws_ecr_lifecycle_policy_document" "terrahorse" {
   rule {
     priority    = 1
@@ -21,22 +23,6 @@ data "aws_ecr_lifecycle_policy_document" "terrahorse" {
       count_type   = "sinceImagePushed"
       count_unit   = "days"
       count_number = 7
-    }
-
-    action {
-      type = "expire"
-    }
-  }
-
-  rule {
-    priority    = 2
-    description = "Keep the newest 45 tagged images"
-
-    selection {
-      tag_status       = "tagged"
-      tag_pattern_list = ["*"]
-      count_type       = "imageCountMoreThan"
-      count_number     = 45
     }
 
     action {
