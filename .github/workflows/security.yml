@@ -1,8 +1,6 @@
 name: Security reports
 
 on:
-  push:
-    branches: [codex/security-reports]
   pull_request:
   schedule:
     - cron: "23 4 * * 1"
