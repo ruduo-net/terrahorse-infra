@@ -45,7 +45,6 @@ if [[ $version == --recover || $version == --check-recovery ]]; then
 fi
 tag=$(release_tag "$version")
 host=$(jq -er '.host' "$settings")
-editor=$(jq -r '.editor_host // empty' "$settings")
 
 if "$recover"; then
   region=$(jq -er '.region' "$settings")
@@ -76,9 +75,6 @@ verify_health() {
 
 verify_release() {
   verify_health "$host" 3000 storefront
-  if [[ -n "$editor" ]]; then
-    verify_health "$editor" 3100 product-editor
-  fi
   if jq -e '.shipment_enabled' "$settings" >/dev/null; then
     verify_health "$host" 3200 shipment-operator
     page=$(curl -fsS --max-time 10 -H "Host: $host" http://127.0.0.1:3200/en/shipment-operator) ||

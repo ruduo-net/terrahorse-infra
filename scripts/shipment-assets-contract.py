@@ -64,7 +64,7 @@ http {
 
             start("upstream", upstream, ["--network-alias", "kamal-proxy"])
             origins = start("origins", config, [
-                "-p", "127.0.0.1::3210", "-p", "127.0.0.1::3200", "-p", "127.0.0.1::3100"
+                "-p", "127.0.0.1::3210", "-p", "127.0.0.1::3200"
             ])
 
             headers = {"Host": "storefront.example.test", "Authorization": "Bearer synthetic", "Cookie": "synthetic=1"}
@@ -96,8 +96,6 @@ http {
             with request(3200, tracking, "POST") as response:
                 forwarded = json.load(response)
                 assert forwarded["path"] == tracking and forwarded["host"] == "shipment.kamal"
-            with request(3100, "/health") as response:
-                assert json.load(response)["host"] == headers["Host"]
             for target, method, status in [("/graphql/", "GET", 404),
                 ("/shipment-operator/assets/_nuxt/../api/shipment-operator/order", "GET", 404),
                 (asset, "POST", 403)]:

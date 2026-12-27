@@ -19,7 +19,7 @@ progress() {
   local start="Running docker ($verb)"
   local finish='Finished in [0-9.]+ seconds with exit status [0-9]+'
   local event="^ *INFO (\\[[a-f0-9]{8}\\] ($start|$finish)) "
-  local health='^TerraHorse release: (storefront|product-editor|shipment-operator) origin health check failed$'
+  local health='^TerraHorse release: (storefront|shipment-operator) origin health check failed$'
   while IFS= read -r line; do
     if [[ "$line" =~ $event ]]; then
       echo "${BASH_REMATCH[1]}"

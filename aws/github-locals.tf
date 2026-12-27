@@ -21,8 +21,6 @@ locals {
       "SECRET_KEY",
       "RSA_PRIVATE_KEY",
       "EMAIL_URL",
-      "OPENAI_API_KEY",
-      "EDITOR_GITHUB_TOKEN",
     ]
     "aws-prod" = [
       "SALEOR_COMMERCE_APP_TOKEN",
@@ -46,10 +44,8 @@ locals {
     "AWS_DEPLOY_ROLE_ARN",
     "EC2_DEPLOYER",
     "NUXT_PUBLIC_SITE_URL",
-    "NUXT_PUBLIC_PRODUCT_EDITOR_URL",
     "SALEOR_CHANNEL",
     "SALEOR_PUBLIC_URL",
-    "SALEOR_DASHBOARD_URL",
   ]
 
   github_variable_keys = merge([
