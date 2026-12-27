@@ -1,21 +1,6 @@
 <% require "json"; settings = JSON.parse(File.read(ENV.fetch("STOREFRONT_SETTINGS"))) %>
 service: <%= settings.fetch("service").inspect %>
 image: <%= settings.fetch("repository").inspect %>
-x-operator-options: &operator-options
-  memory: 768m
-  cpus: 1.0
-  pids-limit: 128
-  init: true
-  network: terrahorse-operator
-  read-only: true
-  tmpfs: /tmp:size=16m,mode=1777,nosuid,nodev,noexec
-  cap-drop: ALL
-  security-opt: no-new-privileges
-x-operator-logging: &operator-logging
-  driver: json-file
-  options:
-    max-size: 32m
-    max-file: "3"
 servers:
   web:
     hosts: [localhost]
@@ -40,27 +25,26 @@ servers:
       tmpfs: /tmp:size=16m,mode=1777,nosuid,nodev,noexec
       cap-drop: ALL
       security-opt: no-new-privileges
-<% if settings["editor_host"] %>
-  editor:
-    hosts: [localhost]
-    proxy:
-      host: <%= settings.fetch("editor_host").inspect %>
-    logging: *operator-logging
-    options:
-      <<: *operator-options
-      env-file: /run/terrahorse-kamal/editor.env
-    env:
-      clear:
-        TERRAHORSE_RUNTIME_ROLE: product-editor
-<% end %>
 <% if settings.fetch("shipment_enabled") %>
   shipment:
     hosts: [localhost]
     proxy:
       host: shipment.kamal
-    logging: *operator-logging
+    logging:
+      driver: json-file
+      options:
+        max-size: 32m
+        max-file: "3"
     options:
-      <<: *operator-options
+      memory: 768m
+      cpus: 1.0
+      pids-limit: 128
+      init: true
+      network: terrahorse-operator
+      read-only: true
+      tmpfs: /tmp:size=16m,mode=1777,nosuid,nodev,noexec
+      cap-drop: ALL
+      security-opt: no-new-privileges
       env-file: /run/terrahorse-kamal/shipment.env
     env:
       clear:
@@ -163,9 +147,6 @@ accessories:
       tmpfs: /tmp:size=16m,mode=1777,nosuid,nodev,noexec
       publish:
         - 127.0.0.1:8080:8080
-<% if settings["editor_host"] %>
-        - 127.0.0.1:3100:3100
-<% end %>
 <% if settings.fetch("shipment_enabled") %>
         - 127.0.0.1:3200:3200
         - 127.0.0.1:3210:3210

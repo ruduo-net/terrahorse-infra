@@ -63,9 +63,6 @@ if [[ "$service" = all || "$service" = apps ]]; then
   render web "${web_keys[@]}"
   chgrp docker "$scratch/web.env"
   chmod 0640 "$scratch/web.env"
-  if jq -e '.editor_host' "$settings" >/dev/null; then
-    render editor OPENAI_API_KEY EDITOR_GITHUB_TOKEN
-  fi
   if jq -e '.shipment_enabled' "$settings" >/dev/null; then
     render shipment SALEOR_COMMERCE_APP_TOKEN MONTONIO_ACCESS_KEY MONTONIO_SECRET_KEY SALEOR_SHIPMENT_PAGE_TYPE_ID
   fi

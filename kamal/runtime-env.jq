@@ -7,8 +7,6 @@ def env:
   else error("invalid configuration for \($key)") end;
 def require_keys($keys):
   . as $values | reduce $keys[] as $key ({}; .[$key] = $values[$key]);
-def common_role:
-  require_keys(["NUXT_PUBLIC_SALEOR_API_URL", "SALEOR_DASHBOARD_URL", "LOG_LEVEL"]);
 def private_api($url):
   if $url == "https://api:8443/graphql/" then $url else error("invalid private Saleor endpoint") end;
 
@@ -64,18 +62,9 @@ elif $service == "dashboard" then
   { API_URL: $config.SALEOR_DASHBOARD_API_URL }
 elif $service == "tunnel" then
   { TUNNEL_TOKEN: $secrets.CLOUDFLARED_TUNNEL_TOKEN }
-elif $service == "editor" then
-  ($config | common_role + require_keys([
-    "NUXT_PUBLIC_PRODUCT_EDITOR_URL", "NUXT_PUBLIC_PRODUCT_EDITOR_STOREFRONT_URL",
-    "SALEOR_PUBLIC_URL", "OPENAI_PRODUCT_EDITOR_MODEL", "EDITOR_GITHUB_REPOSITORY", "EDITOR_CODEX_LOGIN"
-  ])) + ($secrets | require_keys(["OPENAI_API_KEY", "EDITOR_GITHUB_TOKEN"])) + {
-    NUXT_PUBLIC_SITE_URL: $config.NUXT_PUBLIC_PRODUCT_EDITOR_URL,
-    NUXT_PUBLIC_I18N_BASE_URL: $config.NUXT_PUBLIC_PRODUCT_EDITOR_URL,
-    SALEOR_API_URL: private_api($config.SALEOR_EDITOR_API_URL),
-    PRODUCT_EDITOR_REDIS_URL: "redis://cache:6379/2"
-  }
 elif $service == "shipment" then
-  ($config | common_role + require_keys([
+  ($config | require_keys([
+    "NUXT_PUBLIC_SALEOR_API_URL", "SALEOR_DASHBOARD_URL", "LOG_LEVEL",
     "SALEOR_CHANNEL", "SALEOR_VENIPAK_PARCEL_LOCKER_METHOD_ID", "SALEOR_VENIPAK_COURIER_METHOD_ID",
     "MONTONIO_MODE"
   ])) + ($secrets | require_keys([

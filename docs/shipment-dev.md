@@ -7,8 +7,8 @@ labels. Saleor owns shipment state. Valkey stores app registration.
 
 ## Runtime and assets
 
-The shipment role runs the same immutable ECR image as the storefront and
-Product Editor. [Deploy or inspect it with Kamal](kamal-storefront.md). Its
+The shipment role runs the same immutable ECR image as the storefront.
+[Deploy or inspect it with Kamal](kamal-storefront.md). Its
 private network provides access to Saleor and Valkey. The runtime trusts the
 mounted Saleor CA and validates the configured HTTPS endpoint.
 

@@ -1,6 +1,6 @@
 # TerraHorse EC2 deployments with Kamal
 
-Kamal deploys the storefront, Product Editor and shipment as roles of one immutable
+Kamal deploys the storefront and optional shipment role from one immutable
 ECR image. Saleor, its worker and Dashboard, PostgreSQL, Valkey, the origin proxy
 and cloudflared are accessories with independent updates. Both EC2 environments
 use the same host configuration. Terraform selects optional app roles per environment.
@@ -39,14 +39,13 @@ before updating `/usr/local/sbin/terrahorse-render-kamal-env` from
 
 ## Optional storefront apps
 
-`aws/ec2-apps.tf` derives the SSM configuration and Kamal settings from four
-independent selections. Dev selects all four. Production selects only the editor.
+`aws/ec2-apps.tf` derives the SSM configuration and Kamal settings from three
+independent flags in `aws/ec2-locals.tf`. Dev enables all three. Production
+currently enables none.
 
-- A hostname in `cloudflare_editor_hostnames` selects the Product Editor and
-  enables storefront preview framing. This map also controls editor DNS and routing.
-- `enable_shipment_operator` selects the shipment role and its routes. Both
-  operator roles use the Dashboard API URL as their public Saleor endpoint.
-  Each connects to Saleor privately through the storefront's API endpoint.
+- `enable_shipment_operator` selects the shipment role and its routes. It uses
+  the Dashboard API URL as its public Saleor endpoint and connects to Saleor
+  privately through the storefront's API endpoint.
   Supply a verified store UUID in `montonio_shipping_store_ids` for each
   deployment using [automatic tracking](shipment-dev.md#tracking-and-fulfillment).
 - `enable_invoices` gives the web container its invoice bucket and read-only
@@ -55,12 +54,11 @@ independent selections. Dev selects all four. Production selects only the editor
 - `enable_customer_accounts` selects [email sign-in and profiles](#customer-accounts)
   for the web container.
 
-The three flags live in `aws/ec2-locals.tf`. Before changing selections, check
-the host settings and origin ports, provider endpoints and credentials. The web
-repository's dev release workflow separately syncs editor secrets and reconciles
-invoices. Coordinate those steps before disabling either capability.
+Before changing selections, check the host settings and origin ports, provider
+endpoints and credentials. The web repository's dev release workflow separately
+reconciles invoices. Coordinate that step before disabling invoicing.
 
-Run `python3 scripts/storefront-apps.test.py` to check all 16 combinations
+Run `python3 scripts/storefront-apps.test.py` to check all eight combinations
 with Terraform and jq using synthetic configuration.
 
 ## Customer accounts
@@ -101,18 +99,6 @@ serve `max-age=0` over HTTPS to clear the policy for returning browsers.
 If the header is removed, an existing policy expires 30 days after the browser
 last received the 30-day header.
 
-## Product preview framing
-
-Storefronts with a Product Editor receive its URL and the Saleor Dashboard URL
-from the environment's SSM configuration. The preview is nested inside both
-origins. New instances receive the keys in their Kamal settings at bootstrap.
-
-The existing dev host keeps its settings across launch template updates. Before
-deploying a storefront release that enforces framing, add `SALEOR_DASHBOARD_URL`
-to `extra_env_keys` in `/etc/terrahorse/kamal/storefront.json` on that host.
-The normal deploy renders the environment file before starting the new container.
-Verify the product preview from inside the Dashboard after the release.
-
 ## On the instance
 
 Connect through Systems Manager and use the pinned upstream CLI from the host.
@@ -141,8 +127,8 @@ To restore a prior app release, use its ECR release identifier with the same com
 An app deploy leaves all accessory containers running. Update an individual
 accessory explicitly, for example `sudo kamal accessory reboot tunnel`. The attached
 EBS volume holds PostgreSQL, Valkey, media, and the private Saleor TLS certificate.
-The origin proxy only joins Kamal's proxy network. Product Editor and shipment
-reach Saleor and Valkey on a separate network with no PostgreSQL attachment.
+The origin proxy only joins Kamal's proxy network. The shipment role reaches
+Saleor and Valkey on a separate network with no PostgreSQL attachment.
 
 ## Replace a host
 
@@ -223,9 +209,8 @@ sudo kamal accessory boot tunnel
 ```
 
 Verify public storefront health, a real product, Saleor GraphQL, and Dashboard.
-For environments with Product Editor or shipment enabled, verify those roles
-and the linked shipment asset too. Confirm a subsequent release leaves the
-accessory container IDs unchanged.
+If shipment is enabled, verify the role and its linked JavaScript asset.
+Confirm a subsequent release leaves the accessory container IDs unchanged.
 
 ## Production activation
 
@@ -240,24 +225,5 @@ requires `SALEOR_CATALOG_APP_TOKEN` in the `aws-prod` GitHub Environment.
 Verify the endpoints and credentials before enabling the release workflow with
 a separate Terraform apply.
 
-### Product Editor
-
-Before the first app deploy, provision production credentials as SSM
-`SecureString` parameters under `/terrahorse/prod/ec2/`. The editor reads
-`EDITOR_GITHUB_TOKEN` and `OPENAI_API_KEY` there. The GitHub token is scoped
-to the storefront repository. The production workflow does not copy either key
-from GitHub. See the [editor credential permissions](https://github.com/ruduo-net/terrahorse-web/blob/main/docs/product-editor.md#configuration).
-
-After the app and tunnel are running, check `https://editor.terrahorse.lt/health`
-for `service: product-editor` and the storefront release version. A production
-Saleor administrator then installs
-`https://editor.terrahorse.lt/api/product-editor/manifest` in
-`https://dashboard.terrahorse.lt`. This creates a separate installation in
-production Valkey. Sign in as a staff member with product and translation
-management permissions, open **Extensions → TerraHorse Product Editor**, and
-confirm that a product preview loads from `https://terrahorse.lt`.
-
-Production catalog promotion is manual. The current editor clears a reviewed
-draft after the dev catalog sync succeeds. To confirm that customers see the
-change, verify the product on the production storefront after the guarded
-production release.
+After the guarded production release, verify catalog changes on the production
+storefront.

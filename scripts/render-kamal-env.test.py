@@ -18,10 +18,8 @@ CONFIG = dict.fromkeys("""
     DEFAULT_FROM_EMAIL EMAIL_FROM_NAME LOG_LEVEL NUXT_PUBLIC_SALEOR_API_URL
     SALEOR_DASHBOARD_URL SALEOR_PUBLIC_URL SALEOR_DASHBOARD_API_URL
     SALEOR_ALLOWED_HOSTS SALEOR_ALLOWED_CLIENT_HOSTS SHIPMENT_OPERATOR_PUBLIC_URL
-    NUXT_PUBLIC_PRODUCT_EDITOR_URL NUXT_PUBLIC_PRODUCT_EDITOR_STOREFRONT_URL
-    OPENAI_PRODUCT_EDITOR_MODEL EDITOR_GITHUB_REPOSITORY EDITOR_CODEX_LOGIN
 """.split(), "fixture")
-for key in ("SALEOR_API_URL", "SALEOR_EDITOR_API_URL", "SALEOR_OPERATOR_API_URL"):
+for key in ("SALEOR_API_URL", "SALEOR_OPERATOR_API_URL"):
     CONFIG[key] = "https://api:8443/graphql/"
 
 SANDBOX = {
@@ -75,8 +73,7 @@ class RenderKamalEnvTest(unittest.TestCase):
         self.settings = {
             "region": "test", "parameter_prefix": "/shop", "role_prefix": "role/",
             "env_file": str(self.web), "endpoints": {"SALEOR_API_URL": CONFIG["SALEOR_API_URL"], **SANDBOX},
-            "extra_env_keys": ["NUXT_PUBLIC_PRODUCT_EDITOR_URL", "SALEOR_DASHBOARD_URL"],
-            "editor_host": "editor.example", "shipment_enabled": True,
+            "extra_env_keys": [], "shipment_enabled": True,
             "account_redis_url": "redis://cache:6379/3",
         }
         (self.root / "config").write_text(json.dumps(CONFIG))
@@ -115,8 +112,9 @@ class RenderKamalEnvTest(unittest.TestCase):
         self.assertIn("CUSTOMER_ACCOUNTS_ENABLED=true", self.web.read_text())
         self.assertIn("SALEOR_ACCOUNT_APP_TOKEN=private-fixture-/shop/SALEOR_ACCOUNT_APP_TOKEN",
                       self.web.read_text().splitlines())
-        self.assertNotIn("EDITOR_GITHUB_TOKEN", self.web.read_text())
-        roles = {"editor", "shipment", "db", "saleor", "dashboard", "tunnel"}
+        self.assertNotIn("SALEOR_DASHBOARD_URL", self.web.read_text())
+        self.assertNotIn("SALEOR_SHIPMENT_PAGE_TYPE_ID", self.web.read_text())
+        roles = {"shipment", "db", "saleor", "dashboard", "tunnel"}
         self.assertEqual(set(self.runtime.iterdir()), {self.runtime / f"{role}.env" for role in roles})
         for path in self.runtime.iterdir():
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
@@ -199,10 +197,10 @@ class RenderKamalEnvTest(unittest.TestCase):
                 self.assertFalse(list(self.runtime.iterdir()))
 
     def test_web_only_skips_optional_credentials(self):
-        self.settings.update(editor_host=None, shipment_enabled=False, extra_env_keys=[])
+        self.settings["shipment_enabled"] = False
         del self.settings["account_redis_url"]
         calls = self.render("apps")
-        self.assertNotRegex(calls, "ACCOUNT_|EDITOR_|OPENAI_|SHIPMENT_|POSTGRES_|CLOUDFLARED_")
+        self.assertNotRegex(calls, "ACCOUNT_|SHIPMENT_|POSTGRES_|CLOUDFLARED_")
         self.assertNotIn("ACCOUNT_", self.web.read_text())
         self.assertFalse(list(self.runtime.iterdir()))
 
