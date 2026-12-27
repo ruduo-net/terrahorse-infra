@@ -42,7 +42,10 @@ run "refresh_dev_on_launch_template_change" {
   override_resource {
     target          = aws_launch_template.ec2["dev"]
     override_during = plan
-    values          = { latest_version = 42 }
+    values = {
+      id             = "lt-0123456789abcdef0"
+      latest_version = 42
+    }
   }
 
   assert {
