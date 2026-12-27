@@ -33,14 +33,14 @@ run "preserve_tagged_releases" {
   }
 }
 
-run "refresh_dev_on_launch_template_change" {
+run "refresh_hosts_on_launch_template_change" {
   command = plan
   plan_options {
-    target = [aws_autoscaling_group.ec2["dev"]]
+    target = [aws_autoscaling_group.ec2]
   }
 
   override_resource {
-    target          = aws_launch_template.ec2["dev"]
+    target          = aws_launch_template.ec2
     override_during = plan
     values = {
       id             = "lt-0123456789abcdef0"
@@ -49,11 +49,12 @@ run "refresh_dev_on_launch_template_change" {
   }
 
   assert {
-    condition = (
-      aws_autoscaling_group.ec2["dev"].launch_template[0].version == "42" &&
-      aws_autoscaling_group.ec2["dev"].instance_refresh[0].strategy == "Rolling" &&
-      aws_autoscaling_group.ec2["dev"].instance_refresh[0].preferences[0].min_healthy_percentage == 0
-    )
-    error_message = "Dev must follow the numbered launch template version and allow the single host to stop before replacement."
+    condition = alltrue([for group in aws_autoscaling_group.ec2 :
+      group.launch_template[0].version == "42" &&
+      group.instance_refresh[0].strategy == "Rolling" &&
+      group.instance_refresh[0].preferences[0].instance_warmup == 900 &&
+      group.instance_refresh[0].preferences[0].min_healthy_percentage == 0
+    ])
+    error_message = "Every host group must use the same rolling refresh policy and track the numbered launch template version."
   }
 }

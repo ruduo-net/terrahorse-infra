@@ -145,11 +145,10 @@ reach Saleor and Valkey on a separate network with no PostgreSQL attachment.
 
 ## Replace a host
 
-Terraform starts a rolling refresh when the Auto Scaling group's launch
-template version changes. This includes switching dev from `$Latest` to a
-numbered version. Plan for dev downtime while the single host is replaced.
-The old host must release the single-writer EBS volume before the new host
-can attach it.
+Dev and production use the same rolling refresh policy. When Terraform changes
+a group's launch template version, Auto Scaling replaces its running host.
+Plan for downtime while the old host releases the EBS volume and the new host
+attaches it and recovers the services.
 
 Before stopping a working host or applying a change that could refresh it,
 pause releases and run this check on the **current host**. Use the previous

@@ -172,20 +172,16 @@ resource "aws_autoscaling_group" "ec2" {
   health_check_grace_period = 900
 
   launch_template {
-    id = aws_launch_template.ec2[each.key].id
-    # With refresh disabled, future instances still use the latest launch template.
-    version = each.value.refresh_on_launch_template_change ? tostring(aws_launch_template.ec2[each.key].latest_version) : "$Latest"
+    id      = aws_launch_template.ec2[each.key].id
+    version = aws_launch_template.ec2[each.key].latest_version
   }
 
-  dynamic "instance_refresh" {
-    for_each = each.value.refresh_on_launch_template_change ? [true] : []
-    content {
-      strategy = "Rolling"
+  instance_refresh {
+    strategy = "Rolling"
 
-      preferences {
-        instance_warmup        = 900
-        min_healthy_percentage = 0
-      }
+    preferences {
+      instance_warmup        = 900
+      min_healthy_percentage = 0 # Release the single-writer EBS volume before replacement.
     }
   }
 
