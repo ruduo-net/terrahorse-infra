@@ -99,36 +99,6 @@ serve `max-age=0` over HTTPS to clear the policy for returning browsers.
 If the header is removed, an existing policy expires 30 days after the browser
 last received the 30-day header.
 
-## Retire an existing Product Editor
-
-Update infrastructure before releasing a web image without the editor.
-The previous workflow skips editor checks when its URL variable is absent,
-but old hosts still try to deploy and health-check the role.
-
-1. Pause releases and run the [recovery check](#replace-a-host) on each active
-   host. Preserve any needed unpublished drafts from Saleor private metadata
-   (`terrahorse.product-editor.draft.v1`) and uninstall only the TerraHorse
-   Product Editor app from each Dashboard where it was installed.
-2. Review the Terraform plan. Expect removal of the two editor DNS records,
-   their tunnel routes and the GitHub environment variables `NUXT_PUBLIC_PRODUCT_EDITOR_URL`
-   and `SALEOR_DASHBOARD_URL`. SSM keeps the Dashboard URL for
-   Saleor and shipment. Keep existing store IDs and deployment selections.
-3. Check the plan for an automatic instance refresh and schedule downtime
-   for the single-host switch. Apply Terraform and monitor any refresh through
-   recovery. Where refresh is disabled, [replace the host](#replace-a-host)
-   using the new launch template, existing data volume and recorded release.
-   This updates the installed settings, deployment scripts, origin proxy and
-   Saleor client hosts together. Leave inactive environments stopped.
-4. Verify storefront health, a product page, Dashboard and any enabled shipment
-   widget and assets. Confirm the editor hostnames no longer route, port 3100
-   is closed and no editor container remains. Resume releases via the pipeline.
-5. Check for editor-only `EDITOR_GITHUB_TOKEN` and `OPENAI_API_KEY` credentials.
-   Revoke dedicated tokens and remove obsolete GitHub environment secrets and
-   SSM parameters under `/terrahorse/<environment>/ec2/`. Terraform does not
-   manage those secrets. Remove only the `terrahorse_product_editor_auth` hash
-   from Valkey database 2. Shipment registration also uses this database.
-   Never flush it. Leave catalog data and private drafts intact.
-
 ## On the instance
 
 Connect through Systems Manager and use the pinned upstream CLI from the host.
