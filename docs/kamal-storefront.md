@@ -27,10 +27,10 @@ selected environment files in a private directory. If any read or validation
 fails, the previous files stay in place. After validation, Kamal replaces each
 file individually.
 
-Terraform provisions the renderer on new hosts. Existing hosts retain their
-installed files across launch template changes. For an existing host, update
-the SSM configuration first. Before the next release, refresh the `endpoints`
-in `/etc/terrahorse/kamal/storefront.json` from Terraform, including
+Terraform provisions the renderer on new hosts. Before applying a launch
+template update, follow [Replace a host](#replace-a-host). If updating a host
+in place, update the SSM configuration first. Before the next release, refresh
+the `endpoints` in `/etc/terrahorse/kamal/storefront.json` from Terraform, including
 `MONTONIO_MODE` and both derived URLs. Old pins reject a changed shipping origin.
 Then install `kamal/runtime-env.jq` at `/etc/terrahorse/kamal/runtime-env.jq`
 before updating `/usr/local/sbin/terrahorse-render-kamal-env` from
@@ -132,6 +132,11 @@ Saleor and Valkey on a separate network with no PostgreSQL attachment.
 
 ## Replace a host
 
+Dev and production use the same rolling refresh policy. When Terraform changes
+a group's launch template version, Auto Scaling replaces its running host.
+Plan for downtime while the old host releases the EBS volume and the new host
+attaches it and recovers the services.
+
 Before stopping a working host or applying a change that could refresh it,
 pause releases and run this check on the **current host**. Use the previous
 verified deployment for this target as the rollback release.
@@ -150,8 +155,9 @@ another release ran before replacement.
 An existing instance keeps its installed scripts. For an older host, run the
 reviewed `scripts/deploy.sh` from this repository on the host with
 `sudo bash scripts/deploy.sh --check-recovery release-SHORT_SHA-RUN_ID`.
-The next instance uses the updated launch template after Terraform apply.
-Stop the old host before moving its single-writer EBS volume.
+
+After applying, monitor the instance refresh and verify the recovered services
+before resuming releases. Terraform can finish while recovery is still running.
 
 On first boot, cloud-init verifies the mounted volume and starts Docker. It runs
 `terrahorse-deploy --recover` up to three times. Recovery checks the recorded

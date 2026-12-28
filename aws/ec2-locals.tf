@@ -1,22 +1,21 @@
 locals {
   ec2_environments = {
     dev = {
-      name                              = "${local.account_name}-dev-host"
-      instance_type                     = "t4g.small"
-      availability_zone                 = local.network.primary_az
-      root_volume_size_gib              = 20
-      data_volume_size_gib              = 2
-      data_volume_type                  = "gp3"
-      min_size                          = 1
-      desired_capacity                  = 1
-      max_size                          = 1
-      storefront_runtime_environment    = "preview"
-      recovery_seed                     = null
-      initialize_data_volume            = false
-      enable_shipment_operator          = true
-      enable_invoices                   = true
-      enable_customer_accounts          = true
-      refresh_on_launch_template_change = false
+      name                           = "${local.account_name}-dev-host"
+      instance_type                  = "t4g.small"
+      availability_zone              = local.network.primary_az
+      root_volume_size_gib           = 20
+      data_volume_size_gib           = 2
+      data_volume_type               = "gp3"
+      min_size                       = 1
+      desired_capacity               = 1
+      max_size                       = 1
+      storefront_runtime_environment = "preview"
+      recovery_seed                  = null
+      initialize_data_volume         = false
+      enable_shipment_operator       = true
+      enable_invoices                = true
+      enable_customer_accounts       = true
       database_owned_runtime_parameters = toset([
         "SALEOR_CATALOG_APP_TOKEN",
         "SALEOR_COMMERCE_APP_TOKEN",
@@ -38,7 +37,6 @@ locals {
       enable_shipment_operator          = false
       enable_invoices                   = false
       enable_customer_accounts          = false
-      refresh_on_launch_template_change = true
       database_owned_runtime_parameters = toset([])
     }
   }
