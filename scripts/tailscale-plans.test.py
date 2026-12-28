@@ -10,9 +10,13 @@ AWS = Path(__file__).resolve().parents[1] / "aws"
 TEST = ["terraform", "test", "-filter=tests/tailscale.tftest.hcl", "-no-color"]
 
 
-def plan(directory, deployments, expected_error=None):
-    override = {"locals": {"tailscale_deployments": deployments}}
+def plan(directory, enrollment, expected_error=None, dev_host_id=None):
+    override = {"locals": {"tailscale_enrollment": enrollment}}
     (directory / "override.tf.json").write_text(json.dumps(override))
+    fixture = (AWS / "tests/tailscale.tftest.hcl").read_text()
+    if dev_host_id is not None:
+        fixture = fixture.replace("dev-host", dev_host_id)
+    (directory / "tests/tailscale.tftest.hcl").write_text(fixture)
     result = subprocess.run(TEST, cwd=directory, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if expected_error is None:
         if result.returncode:
@@ -27,13 +31,13 @@ if __name__ == "__main__":
     # Keep ../kamal and ../scripts at their normal paths for file() calls.
     with tempfile.TemporaryDirectory(dir=AWS.parent) as temporary:
         directory = Path(temporary)
+        (directory / "tests").mkdir()
         for path in [*AWS.glob("*.tf"), AWS / ".terraform", AWS / ".terraform.lock.hcl",
-                     AWS / "tests", AWS / "tailscale", AWS / "cloud_init", AWS / "invoice"]:
+                     AWS / "tailscale", AWS / "cloud_init", AWS / "invoice"]:
             (directory / path.name).symlink_to(path)
 
-        active = dict(enabled=True, host_client_id="dev-host", runner_client_id="dev-job")
-        retired = dict(enabled=False, host_client_id="prod-host", runner_client_id="prod-job")
         plan(directory, {})
-        plan(directory, {"dev": active, "prod": retired})
-        plan(directory, {"dev": active, "prod": active}, "separate federated identity")
-        plan(directory, {"dev": dict(active, host_client_id="bad'")}, "valid public client IDs")
+        plan(directory, {"dev": True, "prod": False})
+        plan(directory, {"dev": True, "prod": True})
+        plan(directory, {"dev": True, "prod": True}, "separate federated identity", "prod-job")
+        plan(directory, {"dev": True}, "valid public client IDs", "bad'")

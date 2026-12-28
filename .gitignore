@@ -24,6 +24,7 @@ override.tf
 override.tf.json
 *_override.tf
 *_override.tf.json
+/tailnet/ruduo.hujson*
 
 # Cloudflare named-tunnel material
 cloudflared/
