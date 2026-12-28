@@ -38,9 +38,9 @@ invoice_ready() {
 
 recover_services() {
   local name
-  # Match postgres:19 in storefront.yml. Never let the image initialize an empty cluster.
-  [[ $(cat /opt/terrahorse/data/postgres/19/docker/PG_VERSION) == 19 ]] ||
-    fail 'expected an existing PostgreSQL 19 cluster'
+  # Only a restored cluster may be used for recovery. Alpine indexes use different collation rules.
+  [[ $(cat /opt/terrahorse/data/postgres/19/chainguard/PG_VERSION) == 19 ]] ||
+    fail 'expected a restored PostgreSQL 19 cluster in postgres/19/chainguard'
   boot_accessory db
   wait_for PostgreSQL docker exec "$service-db" pg_isready -U saleor -d saleor
   boot_accessory cache
