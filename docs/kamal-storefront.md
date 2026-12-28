@@ -137,6 +137,9 @@ a group's launch template version, Auto Scaling replaces its running host.
 Plan for downtime while the old host releases the EBS volume and the new host
 attaches it and recovers the services.
 
+For an Alpine database, also complete the [PostgreSQL migration](#move-an-existing-postgresql-19-cluster-to-chainguard)
+before applying this change.
+
 Before stopping a working host or applying a change that could refresh it,
 pause releases and run this check on the **current host**. Use the previous
 verified deployment for this target as the rollback release.
@@ -193,6 +196,71 @@ After correcting a failed prerequisite, retry with
 `sudo /usr/local/sbin/terrahorse-deploy --recover`. The command reuses running
 accessories and a healthy app at the expected version. If a release was
 interrupted, rerun its deployment job to finish the pipeline checks.
+
+## Move an existing PostgreSQL 19 cluster to Chainguard
+
+Complete this **before applying the host change** in each environment with an existing
+release. Allow downtime. Alpine and Wolfi sort some text differently. Restore logically
+so PostgreSQL builds fresh indexes. Keep the original `19/docker` directory intact.
+A new environment with no data follows [First activation](#first-activation).
+
+1. Follow [Replace a host](#replace-a-host) through the recovery check. Confirm a
+   tested backup and space on the data volume for both clusters and restore WAL.
+   Verify the source is PostgreSQL 19, the target is at least the source minor version,
+   and all installed extensions are available. This procedure assumes `saleor` is the
+   only application database and owner, with no extra roles or tablespaces.
+2. On the old host, set `image` to the exact `db.image` digest in the incoming
+   `kamal/storefront.yml`. Pull it before downtime. Pause releases and stop the
+   tunnel, apps, Saleor API and worker. Drain all database clients and keep writes
+   stopped through host replacement. Leave the old database running for the dump.
+3. Run in a root Bash session on that host. The staging container uses the existing
+   database environment file and has no external network.
+
+```bash
+set -euo pipefail
+mountpoint -q /opt/terrahorse/data
+root=/opt/terrahorse/data/postgres/19
+service=$(jq -er .service /etc/terrahorse/kamal/storefront.json)
+db="$service-db"
+test "$(docker inspect -f '{{.State.Running}}' "$db")" = true
+test "$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql"}}{{.Source}}{{end}}{{end}}' "$db")" = /opt/terrahorse/data/postgres
+test "$(cat "$root/docker/PG_VERSION")" = 19
+test ! -e "$root/chainguard"
+test ! -e "$root/staging"
+mkdir -m 0700 "$root/staging"
+docker run -d --name pg-restore --network none --env-file /run/terrahorse-kamal/db.env \
+  -v "$root/staging:/var/lib/postgresql/data" "$image"
+for i in {1..60}; do
+  docker exec pg-restore pg_isready -h 127.0.0.1 -U saleor -d saleor && break
+  sleep 2
+done
+docker exec pg-restore pg_isready -h 127.0.0.1 -U saleor -d saleor
+docker exec "$db" pg_dump -Fc -U saleor -d saleor |
+  docker exec -i pg-restore pg_restore --single-transaction --exit-on-error -U saleor -d saleor
+docker exec pg-restore vacuumdb -U saleor -d saleor --analyze-only
+```
+
+Compare row counts for migrations, products, orders and accounts, installed extensions
+and index validity on both databases. If any step fails, stop here. Leave the target
+unpublished, investigate and resume the original services if aborting. After verification,
+stop the staging server and publish the directory on the same filesystem.
+
+```bash
+docker stop -t 90 pg-restore
+docker rm pg-restore
+test "$(cat "$root/staging/PG_VERSION")" = 19
+test ! -e "$root/chainguard"
+mv -T "$root/staging" "$root/chainguard"
+```
+
+Apply through the normal Terraform workflow and verify recovery, catalog searches,
+checkout and worker health. The new host mounts `19/chainguard` at
+`/var/lib/postgresql/data`. Recovery stops if this cluster is missing.
+
+Before any writes to the new database, roll back with the previous host configuration
+and original data. Once the new cluster has accepted writes, freeze writers again
+and reverse the logical restore into a fresh Alpine cluster. Verify it before routing
+traffic. Never resume writes to an out-of-date copy.
 
 ## First activation
 

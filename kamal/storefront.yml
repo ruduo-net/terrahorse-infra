@@ -83,12 +83,12 @@ builder:
 accessories:
   db:
     host: localhost
-    image: postgres:19-alpine3.24
+    image: cgr.dev/chainguard/postgres@sha256:abe4178a6cbf6480254055fd1202e0a40c64874f7b57e91b6c12af30dd86db9b
     network: name=terrahorse-backend,alias=db
     options:
       env-file: /run/terrahorse-kamal/db.env
     volumes:
-      - /opt/terrahorse/data/postgres:/var/lib/postgresql
+      - /opt/terrahorse/data/postgres/19/chainguard:/var/lib/postgresql/data
   cache:
     host: localhost
     image: cgr.dev/chainguard/valkey@sha256:4f870906a993c8dd30013fa511725d7e78777c68fe51274bcc776b76183bafcf
