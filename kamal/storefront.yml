@@ -157,7 +157,7 @@ accessories:
       - /opt/terrahorse/data/media:/usr/share/nginx/html/media:ro
   tunnel:
     host: localhost
-    image: cloudflare/cloudflared:2026.12.0
+    image: cloudflare/cloudflared:2026.12.2
     network: host
     cmd: tunnel --no-autoupdate --protocol http2 run
     options:
