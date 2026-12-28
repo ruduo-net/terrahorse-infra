@@ -91,10 +91,11 @@ accessories:
       - /opt/terrahorse/data/postgres:/var/lib/postgresql
   cache:
     host: localhost
-    image: valkey/valkey:9.2-alpine3.24
+    image: cgr.dev/chainguard/valkey@sha256:4f870906a993c8dd30013fa511725d7e78777c68fe51274bcc776b76183bafcf
     network: name=terrahorse-backend,alias=cache
-    cmd: valkey-server --appendonly yes
+    cmd: --appendonly yes
     options:
+      user: "999:65532"
       network: name=terrahorse-operator,alias=cache
     volumes:
       - /opt/terrahorse/data/redis:/data

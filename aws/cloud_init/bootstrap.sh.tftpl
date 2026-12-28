@@ -107,6 +107,9 @@ mkdir -p \
 chown 70:70 /opt/terrahorse/data/postgres
 chmod 0700 /opt/terrahorse/data/postgres
 
+# Valkey runs as UID 999. Prepare root-owned mounts without changing existing AOF files.
+chown --from=0 999:65532 /opt/terrahorse/data/redis
+
 systemctl daemon-reload
 systemctl start docker
 
